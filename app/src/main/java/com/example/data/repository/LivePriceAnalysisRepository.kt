@@ -11,11 +11,19 @@ import com.example.data.model.PriceAlert
 import com.example.data.model.PriceTrendPoint
 import com.example.data.model.ProductCategories
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -25,8 +33,24 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val TAG = "LivePriceAnalysisRepo"
-private const val MODEL_NAME = "gemini-3.8-flash"
-private const val INFERENCE_TIMEOUT_MS = 60_000L
+private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 
 class LivePriceAnalysisRepository {
 
@@ -96,26 +120,93 @@ class LivePriceAnalysisRepository {
         )
     )
 
-    private val comparisonModel by lazy {
+    private fun buildJsonConfig(
+        schema: Schema,
+        level: ThinkingLevel,
+        temp: Float
+    ) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = schema
+        temperature = temp
+        maxOutputTokens = 8192
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryComparisonModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = comparisonSchema
-                temperature = 0.35f
-            }
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = buildJsonConfig(comparisonSchema, ThinkingLevel.LOW, 0.35f)
         )
     }
 
-    private val alertBatchModel by lazy {
+    private val fallbackComparisonModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = alertBatchSchema
-                temperature = 0.4f
-            }
+            modelName = FALLBACK_MODEL_NAME,
+            generationConfig = buildJsonConfig(comparisonSchema, ThinkingLevel.MINIMAL, 0.35f)
         )
+    }
+
+    private val primaryAlertBatchModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = buildJsonConfig(alertBatchSchema, ThinkingLevel.LOW, 0.4f)
+        )
+    }
+
+    private val fallbackAlertBatchModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL_NAME,
+            generationConfig = buildJsonConfig(alertBatchSchema, ThinkingLevel.MINIMAL, 0.4f)
+        )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun streamJsonWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        prompt: String
+    ): String {
+        suspend fun collectStream(model: GenerativeModel): String {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            return buffer.toString()
+        }
+
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { collectStream(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { collectStream(fallback) }
     }
 
     suspend fun compareProductLive(
@@ -143,18 +234,21 @@ class LivePriceAnalysisRepository {
         }
 
         return try {
-            val response = withTimeout(INFERENCE_TIMEOUT_MS) {
-                comparisonModel.generateContent(prompt)
+            val jsonText = streamJsonWithFallback(
+                primary = primaryComparisonModel,
+                fallback = fallbackComparisonModel,
+                prompt = prompt
+            )
+            if (jsonText.isBlank()) {
+                return Result.failure(IllegalStateException("Live price engine returned an empty response."))
             }
-            val jsonText = response.text
-                ?: return Result.failure(IllegalStateException("Live price engine returned an empty response."))
 
             val parsed = parseComparisonJson(jsonText, cleanQuery, location)
             Result.success(parsed)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Live comparison timed out for $cleanQuery", e)
             Result.failure(
-                IllegalStateException("Live price check timed out after 60 seconds. Please retry.")
+                IllegalStateException("Live price check timed out. Please retry.")
             )
         } catch (e: CancellationException) {
             throw e
@@ -181,11 +275,14 @@ class LivePriceAnalysisRepository {
         }
 
         return try {
-            val response = withTimeout(INFERENCE_TIMEOUT_MS) {
-                alertBatchModel.generateContent(prompt)
+            val jsonText = streamJsonWithFallback(
+                primary = primaryAlertBatchModel,
+                fallback = fallbackAlertBatchModel,
+                prompt = prompt
+            )
+            if (jsonText.isBlank()) {
+                return Result.failure(IllegalStateException("Live alert monitor returned an empty response."))
             }
-            val jsonText = response.text
-                ?: return Result.failure(IllegalStateException("Live alert monitor returned an empty response."))
 
             val root = JSONObject(jsonText)
             val updatesArray = root.optJSONArray("updates")
@@ -211,7 +308,7 @@ class LivePriceAnalysisRepository {
             Result.success(results)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Alert refresh timed out", e)
-            Result.failure(IllegalStateException("Live alert check timed out after 60 seconds."))
+            Result.failure(IllegalStateException("Live alert check timed out. Please retry."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

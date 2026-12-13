@@ -80,6 +80,7 @@ import com.example.data.repository.LivePriceAnalysisRepository
 import com.example.data.repository.PricePulseFirestoreRepository
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.LocationPinPickerDialog
 import com.example.ui.components.LocationSettingsSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.CompareScreen
@@ -226,6 +227,7 @@ private fun PricePulseAppShell(
 
     var currentTab by remember { mutableStateOf(AppTab.COMPARE) }
     var showLocationSheet by remember { mutableStateOf(false) }
+    var showPinPickerDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -282,6 +284,10 @@ private fun PricePulseAppShell(
             refreshIntervalMinutes = refreshIntervalMinutes,
             notificationsEnabled = notificationsEnabled,
             isDetectingGps = isDetectingLocation,
+            onOpenPinPicker = {
+                showLocationSheet = false
+                showPinPickerDialog = true
+            },
             onDetectGpsClick = {
                 if (LocationHelper.hasLocationPermission(context)) {
                     viewModel.detectGpsLocation()
@@ -300,6 +306,25 @@ private fun PricePulseAppShell(
                 viewModel.updateRefreshInterval(mins, enabled)
             },
             onDismiss = { showLocationSheet = false }
+        )
+    }
+
+    if (showPinPickerDialog) {
+        LocationPinPickerDialog(
+            initialLocation = activeLocation,
+            onConfirmLocation = { pinned ->
+                viewModel.selectLocation(pinned)
+                showPinPickerDialog = false
+            },
+            onRequestGpsCoordinates = {
+                if (!LocationHelper.hasLocationPermission(context)) {
+                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    Result.failure(SecurityException("Please grant location permission, then tap GPS again."))
+                } else {
+                    LocationHelper.getCurrentCoordinates(context)
+                }
+            },
+            onDismiss = { showPinPickerDialog = false }
         )
     }
 
@@ -427,6 +452,7 @@ private fun PricePulseAppShell(
                             onCompareClick = { override -> viewModel.compareProduct(override) },
                             onSortModeChange = viewModel::onSortModeSelected,
                             onOpenLocationPicker = { showLocationSheet = true },
+                            onOpenPinPicker = { showPinPickerDialog = true },
                             onManualSyncClick = viewModel::triggerManualLiveSync,
                             onCreateAlert = { name, cat, unit, target, bestPrice, bestPlatform, bestStore ->
                                 viewModel.createPriceAlert(

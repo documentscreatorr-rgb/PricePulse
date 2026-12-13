@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
@@ -527,6 +528,7 @@ fun LocationSettingsSheet(
     refreshIntervalMinutes: Int,
     notificationsEnabled: Boolean,
     isDetectingGps: Boolean,
+    onOpenPinPicker: () -> Unit,
     onDetectGpsClick: () -> Unit,
     onSelectLocation: (DeliveryLocation) -> Unit,
     onUpdateRefreshSettings: (Int, Boolean) -> Unit,
@@ -552,7 +554,7 @@ fun LocationSettingsSheet(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Prices, delivery fees, and nearest dark-stores adapt to your selected pincode.",
+                text = "Prices, delivery fees, and nearest dark-stores adapt to your selected pincode (${String.format(Locale.US, "%.4f, %.4f", currentLocation.latitude, currentLocation.longitude)}).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -560,6 +562,25 @@ fun LocationSettingsSheet(
             Spacer(Modifier.height(14.dp))
 
             Button(
+                onClick = onOpenPinPicker,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_pin_picker_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Map,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Pin Exact Location on Map")
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
                 onClick = onDetectGpsClick,
                 enabled = !isDetectingGps,
                 shape = RoundedCornerShape(14.dp),

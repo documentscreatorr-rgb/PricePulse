@@ -55,7 +55,7 @@ object LocationHelper {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun detectCurrentLocation(context: Context): Result<DeliveryLocation> {
+    suspend fun getCurrentCoordinates(context: Context): Result<Pair<Double, Double>> {
         if (!hasLocationPermission(context)) {
             return Result.failure(SecurityException("Location permission not granted."))
         }
@@ -67,41 +67,110 @@ object LocationHelper {
                 cancellationTokenSource.token
             ).await() ?: client.lastLocation.await()
                 ?: return Result.failure(
-                    IllegalStateException("Unable to detect current GPS coordinates. Please pick a hub or enter your pincode.")
+                    IllegalStateException("Unable to detect current GPS coordinates. Please pick a hub or drag the map pin.")
                 )
-
-            val resolved = reverseGeocode(context, location.latitude, location.longitude)
-            Result.success(resolved)
+            Result.success(location.latitude to location.longitude)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    private suspend fun reverseGeocode(
+    @SuppressLint("MissingPermission")
+    suspend fun detectCurrentLocation(context: Context): Result<DeliveryLocation> {
+        val coordsResult = getCurrentCoordinates(context)
+        return coordsResult.mapCatching { (lat, lon) ->
+            reverseGeocode(context, lat, lon)
+        }
+    }
+
+    suspend fun forwardGeocode(
+        context: Context,
+        query: String
+    ): Result<DeliveryLocation> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Enter an area, landmark, or pincode."))
+        }
+        val matchedPreset = presetLocations.firstOrNull {
+            it.pincode.equals(clean, ignoreCase = true) ||
+                it.area.contains(clean, ignoreCase = true) ||
+                it.city.equals(clean, ignoreCase = true)
+        }
+        if (!Geocoder.isPresent()) {
+            return@withContext matchedPreset?.let { Result.success(it) }
+                ?: Result.failure(IllegalStateException("Address search service unavailable on this device."))
+        }
+        val geocoder = Geocoder(context, Locale.getDefault())
+        val address = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine { cont ->
+                    geocoder.getFromLocationName(clean, 1) { addresses ->
+                        if (cont.isActive) cont.resume(addresses.firstOrNull())
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                geocoder.getFromLocationName(clean, 1)?.firstOrNull()
+            }
+        } catch (_: Exception) {
+            null
+        }
+        if (address == null) {
+            return@withContext matchedPreset?.let { Result.success(it) }
+                ?: Result.failure(IllegalStateException("Could not find \"$clean\". Try dragging the pin manually."))
+        }
+        val lat = address.latitude.coerceIn(-85.0, 85.0)
+        val lon = address.longitude.coerceIn(-180.0, 180.0)
+        val city = address.locality
+            ?: address.subAdminArea
+            ?: address.adminArea
+            ?: matchedPreset?.city
+            ?: clean
+        val area = listOfNotNull(
+            address.subLocality?.takeIf { it.isNotBlank() },
+            address.thoroughfare?.takeIf { it.isNotBlank() },
+            address.featureName?.takeIf { it.isNotBlank() && it != address.postalCode }
+        ).distinct().take(2).joinToString(", ").ifBlank { city }
+        val rawPin = address.postalCode?.filter { it.isLetterOrDigit() }?.take(12)
+        val pincode = if (rawPin != null && rawPin.length >= 4) rawPin else matchedPreset?.pincode ?: "560001"
+        Result.success(
+            DeliveryLocation(
+                city = city.take(80),
+                area = area.take(120),
+                pincode = pincode,
+                latitude = lat,
+                longitude = lon
+            )
+        )
+    }
+
+    suspend fun reverseGeocode(
         context: Context,
         latitude: Double,
         longitude: Double
     ): DeliveryLocation = withContext(Dispatchers.IO) {
+        val safeLat = latitude.coerceIn(-85.0, 85.0)
+        val safeLon = longitude.coerceIn(-180.0, 180.0)
         if (!Geocoder.isPresent()) {
             return@withContext DeliveryLocation(
-                city = "Detected Area",
-                area = String.format(Locale.US, "%.3f, %.3f", latitude, longitude),
+                city = "Pinned Area",
+                area = String.format(Locale.US, "%.4f, %.4f", safeLat, safeLon),
                 pincode = "560001",
-                latitude = latitude,
-                longitude = longitude
+                latitude = safeLat,
+                longitude = safeLon
             )
         }
         val geocoder = Geocoder(context, Locale.getDefault())
         val address = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 suspendCancellableCoroutine { cont ->
-                    geocoder.getFromLocation(latitude, longitude, 1) { addresses ->
+                    geocoder.getFromLocation(safeLat, safeLon, 1) { addresses ->
                         if (cont.isActive) cont.resume(addresses.firstOrNull())
                     }
                 }
             } else {
                 @Suppress("DEPRECATION")
-                geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                geocoder.getFromLocation(safeLat, safeLon, 1)?.firstOrNull()
             }
         } catch (_: Exception) {
             null
@@ -110,11 +179,19 @@ object LocationHelper {
         val city = address?.locality
             ?: address?.subAdminArea
             ?: address?.adminArea
-            ?: "Nearby City"
-        val area = address?.subLocality
-            ?: address?.thoroughfare
-            ?: address?.featureName
-            ?: "Local Hub"
+            ?: "Pinned City"
+        val areaParts = listOfNotNull(
+            address?.thoroughfare?.takeIf { it.isNotBlank() && !it.equals("Unnamed Road", ignoreCase = true) },
+            address?.subLocality?.takeIf { it.isNotBlank() },
+            address?.featureName?.takeIf {
+                it.isNotBlank() &&
+                    it != address?.postalCode &&
+                    !it.equals(city, ignoreCase = true)
+            }
+        ).distinct()
+        val area = areaParts.take(2).joinToString(", ").ifBlank {
+            String.format(Locale.US, "Pin %.4f, %.4f", safeLat, safeLon)
+        }
         val rawPin = address?.postalCode?.filter { it.isLetterOrDigit() }?.take(12)
         val pincode = if (rawPin != null && rawPin.length >= 4) rawPin else "560001"
 
@@ -122,8 +199,8 @@ object LocationHelper {
             city = city.take(80),
             area = area.take(120),
             pincode = pincode,
-            latitude = latitude.coerceIn(-90.0, 90.0),
-            longitude = longitude.coerceIn(-180.0, 180.0)
+            latitude = safeLat,
+            longitude = safeLon
         )
     }
 }

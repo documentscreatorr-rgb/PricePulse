@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -114,6 +115,7 @@ fun CompareScreen(
     onCompareClick: (String?) -> Unit,
     onSortModeChange: (OfferSortMode) -> Unit,
     onOpenLocationPicker: () -> Unit,
+    onOpenPinPicker: () -> Unit,
     onManualSyncClick: () -> Unit,
     onCreateAlert: (name: String, category: String, unit: String, targetPrice: Double, bestPrice: Double, bestPlatform: String, bestStore: String) -> Unit,
     onDeleteSavedComparison: (String) -> Unit
@@ -203,30 +205,62 @@ fun CompareScreen(
                                 }
                             }
 
-                            Surface(
-                                color = Color(0x29FFFFFF),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onManualSyncClick)
-                                    .testTag("manual_sync_chip")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                Surface(
+                                    color = Color(0x334ADE80),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onOpenPinPicker)
+                                        .testTag("quick_pin_map_chip")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = "Sync now",
-                                        tint = Color(0xFFFBBF24),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "${refreshIntervalMinutes}m • ${formatCountdown(secondsUntilNextSync)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Map,
+                                            contentDescription = "Pin location on map",
+                                            tint = Color(0xFF6EE7B7),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Pin",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = Color(0x29FFFFFF),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onManualSyncClick)
+                                        .testTag("manual_sync_chip")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = "Sync now",
+                                            tint = Color(0xFFFBBF24),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "${refreshIntervalMinutes}m • ${formatCountdown(secondsUntilNextSync)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
