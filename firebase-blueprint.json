@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User delivery location, nearest-store preferences, live polling cadence (max 5 minutes), and notification settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the profile owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "city": { "type": "string", "description": "Selected delivery city." },
+        "area": { "type": "string", "description": "Selected neighborhood or locality for nearest store lookup." },
+        "pincode": { "type": "string", "description": "Postal code / pincode for dark-store and hyperlocal pricing." },
+        "latitude": { "type": "number", "description": "Latitude of selected location." },
+        "longitude": { "type": "number", "description": "Longitude of selected location." },
+        "refreshIntervalMinutes": { "type": "integer", "description": "Auto-refresh interval in minutes (1 to 5 max)." },
+        "notificationsEnabled": { "type": "boolean", "description": "Whether price-drop notifications are enabled." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last updated server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "city",
+        "area",
+        "pincode",
+        "latitude",
+        "longitude",
+        "refreshIntervalMinutes",
+        "notificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "User-defined price-drop threshold alert monitored across platforms at the user's location.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "productName": { "type": "string", "description": "Tracked product or grocery item name." },
+        "category": {
+          "type": "string",
+          "enum": ["Groceries", "Dairy & Fresh", "Staples", "Snacks & Drinks", "Electronics", "Home & Care", "Fashion", "Other"],
+          "description": "Product category."
+        },
+        "unitLabel": { "type": "string", "description": "Pack size or unit label (e.g. 1 kg, 500 ml)." },
+        "targetPrice": { "type": "number", "description": "User-defined price threshold in INR." },
+        "currentBestPrice": { "type": "number", "description": "Latest lowest price across nearest stores." },
+        "currentBestPlatform": { "type": "string", "description": "Platform offering the current lowest price." },
+        "currentBestStore": { "type": "string", "description": "Nearest store or dark-store fulfilling the lowest price." },
+        "locationLabel": { "type": "string", "description": "Location and pincode where this alert is tracked." },
+        "active": { "type": "boolean", "description": "Whether monitoring is active." },
+        "triggered": { "type": "boolean", "description": "Whether currentBestPrice dropped at or below targetPrice." },
+        "lastCheckedAt": { "type": "string", "format": "date-time", "description": "Last live price check server timestamp (FieldValue.serverTimestamp())." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "productName",
+        "category",
+        "unitLabel",
+        "targetPrice",
+        "currentBestPrice",
+        "currentBestPlatform",
+        "currentBestStore",
+        "locationLabel",
+        "active",
+        "triggered",
+        "lastCheckedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedComparison": {
+      "title": "SavedComparison",
+      "description": "Snapshot of a live multi-platform price comparison and price analysis for quick re-check and history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "query": { "type": "string", "description": "Product or grocery query compared." },
+        "category": {
+          "type": "string",
+          "enum": ["Groceries", "Dairy & Fresh", "Staples", "Snacks & Drinks", "Electronics", "Home & Care", "Fashion", "Other"],
+          "description": "Category of the compared product."
+        },
+        "unitLabel": { "type": "string", "description": "Unit or pack size compared." },
+        "locationLabel": { "type": "string", "description": "Area and city where comparison ran." },
+        "pincode": { "type": "string", "description": "Pincode used for nearest store pricing." },
+        "bestPlatform": { "type": "string", "description": "Cheapest platform at comparison time." },
+        "bestPrice": { "type": "number", "description": "Lowest effective price found." },
+        "highestPrice": { "type": "number", "description": "Highest effective price found." },
+        "savingsAmount": { "type": "number", "description": "Savings between highest and lowest offer." },
+        "savingsPercent": { "type": "number", "description": "Savings percentage." },
+        "nearestStoreSummary": { "type": "string", "description": "Summary of nearest fulfillment store and ETA." },
+        "analysisSummary": { "type": "string", "description": "Live price analysis recommendation." },
+        "platformCount": { "type": "integer", "description": "Number of platforms compared." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "query",
+        "category",
+        "unitLabel",
+        "locationLabel",
+        "pincode",
+        "bestPlatform",
+        "bestPrice",
+        "highestPrice",
+        "savingsAmount",
+        "savingsPercent",
+        "nearestStoreSummary",
+        "analysisSummary",
+        "platformCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PriceDropNotification": {
+      "title": "PriceDropNotification",
+      "description": "Triggered price-drop notification record when a product falls below the user's alert threshold.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "alertId": { "type": "string", "description": "Document ID of the associated PriceAlert." },
+        "productName": { "type": "string", "description": "Product whose price dropped." },
+        "platform": { "type": "string", "description": "Platform where the price dropped." },
+        "nearestStore": { "type": "string", "description": "Nearest fulfillment store name." },
+        "droppedPrice": { "type": "number", "description": "New low price detected." },
+        "targetPrice": { "type": "number", "description": "User threshold price." },
+        "locationLabel": { "type": "string", "description": "Location label where drop was observed." },
+        "read": { "type": "boolean", "description": "Whether the notification has been read." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "alertId",
+        "productName",
+        "platform",
+        "nearestStore",
+        "droppedPrice",
+        "targetPrice",
+        "locationLabel",
+        "read",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user delivery location, nearest-store coordinates, and live refresh cadence settings."
+    },
+    "/users/{userId}/priceAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "User-defined price-drop threshold alerts monitored across platforms."
+    },
+    "/users/{userId}/comparisons/{comparisonId}": {
+      "schema": { "$ref": "#/entities/SavedComparison" },
+      "description": "History of live multi-platform price comparisons and price analysis."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/PriceDropNotification" },
+      "description": "Triggered price-drop alert notifications for the signed-in user."
+    }
+  }
+}

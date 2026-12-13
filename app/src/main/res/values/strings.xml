@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">PricePulse</string>
+    <string name="hero_banner_desc">Live grocery and product comparison across local platforms</string>
+    <string name="empty_alerts_desc">Illustration showing a price alert bell and grocery basket</string>
+    <string name="auth_welcome_title">Sync Alerts &amp; Local Stores</string>
+    <string name="auth_welcome_subtitle">Sign in with Google to save your delivery location, live threshold alerts, and price-drop history.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="search_placeholder">Search milk, atta, oil, earbuds...</string>
+    <string name="compare_now">Compare Live</string>
+    <string name="detect_gps">Use GPS</string>
+    <string name="sign_out">Sign out</string>
+</resources>

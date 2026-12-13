@@ -1,0 +1,6 @@
+{
+  "name": "PricePulse",
+  "description": "Live multi-platform price comparison, nearest-store pricing analysis, and threshold price-drop notifications across Amazon, Flipkart, Zepto, Blinkit, Instamart, BigBasket, CityMall, and Meesho.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

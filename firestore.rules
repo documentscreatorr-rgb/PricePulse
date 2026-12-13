@@ -1,0 +1,264 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Groceries',
+        'Dairy & Fresh',
+        'Staples',
+        'Snacks & Drinks',
+        'Electronics',
+        'Home & Care',
+        'Fashion',
+        'Other'
+      ];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+             data.area is string && data.area.size() >= 0 && data.area.size() <= 120 &&
+             data.pincode is string && data.pincode.size() >= 4 && data.pincode.size() <= 12 &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.refreshIntervalMinutes is int && data.refreshIntervalMinutes >= 1 && data.refreshIntervalMinutes <= 5 &&
+             data.notificationsEnabled is bool;
+    }
+
+    function isValidPriceAlert(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 && isValidCategory(data.category) &&
+             data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 40 &&
+             data.targetPrice is number && data.targetPrice > 0 && data.targetPrice <= 1000000 &&
+             data.currentBestPrice is number && data.currentBestPrice >= 0 && data.currentBestPrice <= 1000000 &&
+             data.currentBestPlatform is string && data.currentBestPlatform.size() >= 0 && data.currentBestPlatform.size() <= 40 &&
+             data.currentBestStore is string && data.currentBestStore.size() >= 0 && data.currentBestStore.size() <= 120 &&
+             data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 120 &&
+             data.active is bool &&
+             data.triggered is bool &&
+             data.lastCheckedAt is timestamp && data.lastCheckedAt <= request.time;
+    }
+
+    function isValidSavedComparison(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.query is string && data.query.size() >= 1 && data.query.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 && isValidCategory(data.category) &&
+             data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 40 &&
+             data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 120 &&
+             data.pincode is string && data.pincode.size() >= 4 && data.pincode.size() <= 12 &&
+             data.bestPlatform is string && data.bestPlatform.size() >= 1 && data.bestPlatform.size() <= 40 &&
+             data.bestPrice is number && data.bestPrice > 0 && data.bestPrice <= 1000000 &&
+             data.highestPrice is number && data.highestPrice > 0 && data.highestPrice <= 1000000 &&
+             data.savingsAmount is number && data.savingsAmount >= 0 && data.savingsAmount <= 1000000 &&
+             data.savingsPercent is number && data.savingsPercent >= 0 && data.savingsPercent <= 100 &&
+             data.nearestStoreSummary is string && data.nearestStoreSummary.size() >= 0 && data.nearestStoreSummary.size() <= 200 &&
+             data.analysisSummary is string && data.analysisSummary.size() >= 0 && data.analysisSummary.size() <= 500 &&
+             data.platformCount is int && data.platformCount >= 1 && data.platformCount <= 20;
+    }
+
+    function isValidPriceDropNotification(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidId(data.alertId) &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+             data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 40 &&
+             data.nearestStore is string && data.nearestStore.size() >= 0 && data.nearestStore.size() <= 120 &&
+             data.droppedPrice is number && data.droppedPrice > 0 && data.droppedPrice <= 1000000 &&
+             data.targetPrice is number && data.targetPrice > 0 && data.targetPrice <= 1000000 &&
+             data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 120 &&
+             data.read is bool;
+    }
+
+    // --- USER PROFILE & LOCATION PREFERENCES ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'city', 'area', 'pincode',
+                         'latitude', 'longitude', 'refreshIntervalMinutes',
+                         'notificationsEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'city', 'area', 'pincode',
+                         'latitude', 'longitude', 'refreshIntervalMinutes',
+                         'notificationsEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         // Action: Update delivery location & nearest-store coordinates
+                         incoming().diff(existing()).affectedKeys().hasOnly(['city', 'area', 'pincode', 'latitude', 'longitude', 'updatedAt']) ||
+                         // Action: Update live polling interval & notification settings
+                         incoming().diff(existing()).affectedKeys().hasOnly(['refreshIntervalMinutes', 'notificationsEnabled', 'updatedAt']) ||
+                         // Action: Update profile display name & preferences
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'city', 'area', 'pincode', 'latitude', 'longitude', 'refreshIntervalMinutes', 'notificationsEnabled', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- PRICE-DROP THRESHOLD ALERTS ---
+      match /priceAlerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(alertId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(alertId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'productName', 'category', 'unitLabel',
+                           'targetPrice', 'currentBestPrice', 'currentBestPlatform',
+                           'currentBestStore', 'locationLabel', 'active',
+                           'triggered', 'lastCheckedAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'productName', 'category', 'unitLabel',
+                           'targetPrice', 'currentBestPrice', 'currentBestPlatform',
+                           'currentBestStore', 'locationLabel', 'active',
+                           'triggered', 'lastCheckedAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPriceAlert(incoming(), userId) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(alertId) &&
+                         isValidPriceAlert(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           // Action: Edit threshold price or active toggle
+                           incoming().diff(existing()).affectedKeys().hasOnly(['targetPrice', 'active', 'triggered', 'updatedAt']) ||
+                           // Action: Live price refresh update
+                           incoming().diff(existing()).affectedKeys().hasOnly(['currentBestPrice', 'currentBestPlatform', 'currentBestStore', 'locationLabel', 'triggered', 'lastCheckedAt', 'updatedAt']) ||
+                           // Action: Edit product alert details
+                           incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'category', 'unitLabel', 'targetPrice', 'locationLabel', 'active', 'triggered', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(alertId);
+      }
+
+      // --- SAVED LIVE COMPARISONS & PRICE ANALYSIS HISTORY ---
+      match /comparisons/{comparisonId} {
+        allow get: if isOwner(userId) && isValidId(comparisonId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(comparisonId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'query', 'category', 'unitLabel',
+                           'locationLabel', 'pincode', 'bestPlatform',
+                           'bestPrice', 'highestPrice', 'savingsAmount',
+                           'savingsPercent', 'nearestStoreSummary',
+                           'analysisSummary', 'platformCount',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'query', 'category', 'unitLabel',
+                           'locationLabel', 'pincode', 'bestPlatform',
+                           'bestPrice', 'highestPrice', 'savingsAmount',
+                           'savingsPercent', 'nearestStoreSummary',
+                           'analysisSummary', 'platformCount',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedComparison(incoming(), userId) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(comparisonId) &&
+                         isValidSavedComparison(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           // Action: Refresh live comparison snapshot
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'locationLabel', 'pincode', 'bestPlatform', 'bestPrice',
+                             'highestPrice', 'savingsAmount', 'savingsPercent',
+                             'nearestStoreSummary', 'analysisSummary', 'platformCount',
+                             'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(comparisonId);
+      }
+
+      // --- TRIGGERED PRICE-DROP NOTIFICATIONS ---
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(notificationId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'alertId', 'productName', 'platform',
+                           'nearestStore', 'droppedPrice', 'targetPrice',
+                           'locationLabel', 'read', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'alertId', 'productName', 'platform',
+                           'nearestStore', 'droppedPrice', 'targetPrice',
+                           'locationLabel', 'read', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPriceDropNotification(incoming(), userId) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         exists(/databases/$(database)/documents/users/$(userId)/priceAlerts/$(incoming().alertId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(notificationId) &&
+                         isValidPriceDropNotification(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().alertId == existing().alertId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           // Action: Mark notification read/unread
+                           incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(notificationId);
+      }
+    }
+  }
+}
