@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -160,8 +161,10 @@ fun LocationPinPickerDialog(
     ) {
         BackHandler(onBack = onDismiss)
 
+        val usingGoogleMaps = remember { isGoogleMapsKeyConfigured() }
+
         Box(modifier = Modifier.fillMaxSize()) {
-            InteractiveMovablePinMap(
+            DeliveryGoogleMapCanvas(
                 pinLat = pinLat,
                 pinLon = pinLon,
                 mapZoom = mapZoom,
@@ -422,17 +425,19 @@ fun LocationPinPickerDialog(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    color = Color(0xCCFFFFFF),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text(
-                        text = "© OpenStreetMap • CARTO",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF1F2937),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                if (!usingGoogleMaps) {
+                    Surface(
+                        color = Color(0xCCFFFFFF),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text(
+                            text = "Add MAPS_API_KEY for live Google Maps • © OSM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF1F2937),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
 
                 Card(
@@ -456,11 +461,48 @@ fun LocationPinPickerDialog(
                                 color = accentRose,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = String.format(Locale.US, "%.4f, %.4f", pinLat, pinLon),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%.4f, %.4f", pinLat, pinLon),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Surface(
+                                    onClick = {
+                                        openCoordinatesInGoogleMaps(
+                                            context = context,
+                                            latitude = pinLat,
+                                            longitude = pinLon,
+                                            label = resolvedLocation.area.ifBlank { resolvedLocation.city }
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0x1A1A73E8),
+                                    modifier = Modifier.testTag("picker_open_google_maps")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.OpenInNew,
+                                            contentDescription = "Open in Google Maps",
+                                            tint = Color(0xFF1A73E8),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Maps",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF1A73E8),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Spacer(Modifier.height(8.dp))

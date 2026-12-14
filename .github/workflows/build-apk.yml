@@ -66,6 +66,21 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Configure Maps and optional App Check secrets
+        working-directory: ${{ steps.locate.outputs.dir }}
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}
+        run: |
+          {
+            if [ -n "$MAPS_API_KEY" ]; then
+              printf 'MAPS_API_KEY=%s\n' "$MAPS_API_KEY"
+            fi
+            if [ -n "$APPCHECK_DEBUG_TOKEN" ]; then
+              printf 'APPCHECK_DEBUG_TOKEN=%s\n' "$APPCHECK_DEBUG_TOKEN"
+            fi
+          } > .env
+
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:

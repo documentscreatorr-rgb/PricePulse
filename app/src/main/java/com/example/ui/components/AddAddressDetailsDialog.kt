@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.outlined.LocationOn
@@ -228,7 +229,8 @@ fun AddAddressDetailsDialog(
                                     shape = RoundedCornerShape(20.dp)
                                 )
                         ) {
-                            InteractiveMovablePinMap(
+                            val usingGoogleMaps = remember { isGoogleMapsKeyConfigured() }
+                            DeliveryGoogleMapCanvas(
                                 pinLat = pinLat,
                                 pinLon = pinLon,
                                 mapZoom = mapZoom,
@@ -242,6 +244,44 @@ fun AddAddressDetailsDialog(
                                 onDraggingChange = { dragging -> isDraggingMap = dragging },
                                 modifier = Modifier.fillMaxSize()
                             )
+
+                            // Top-right button to open exact pin directly in Google Maps app
+                            Surface(
+                                onClick = {
+                                    openCoordinatesInGoogleMaps(
+                                        context = context,
+                                        latitude = pinLat,
+                                        longitude = pinLon,
+                                        label = resolvedLocation.area.ifBlank { resolvedLocation.city }
+                                    )
+                                },
+                                color = Color(0xF2FFFFFF),
+                                shape = RoundedCornerShape(10.dp),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .testTag("preview_open_google_maps")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.OpenInNew,
+                                        contentDescription = "Open in Google Maps",
+                                        tint = Color(0xFF1A73E8),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Google Maps",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF1F2937),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
 
                             // Compact Zoom + GPS Controls on right edge of preview map
                             Column(
@@ -308,20 +348,22 @@ fun AddAddressDetailsDialog(
                                 }
                             }
 
-                            // Subtle OSM / Carto attribution pill at bottom-left
-                            Surface(
-                                color = Color(0xBFFFFFFF),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(10.dp)
-                            ) {
-                                Text(
-                                    text = "Drag pin • © OSM",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF1F2937),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+                            // Show fallback attribution only when Google Maps API key is not configured yet
+                            if (!usingGoogleMaps) {
+                                Surface(
+                                    color = Color(0xCCFFFFFF),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Add MAPS_API_KEY for live Google Maps",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF1F2937),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
 

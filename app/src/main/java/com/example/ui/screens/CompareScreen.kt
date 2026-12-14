@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -80,8 +81,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.core.DeliveryLocation
+import com.example.core.clearManualAppCheckDebugToken
+import com.example.core.saveManualAppCheckDebugToken
 import com.example.data.model.BuyVerdict
 import com.example.data.model.CommercePlatform
 import com.example.data.model.LiveComparisonResult
@@ -573,6 +577,80 @@ fun CompareScreen(
 
                 is UiState.Error -> {
                     item {
+                        var showDebugTokenDialog by remember { mutableStateOf(false) }
+                        var debugTokenInput by remember { mutableStateOf("") }
+                        var debugTokenHint by remember { mutableStateOf<String?>(null) }
+                        val isAppCheckErr = remember(comparisonState.message) {
+                            val m = comparisonState.message.lowercase()
+                            "app check" in m || "appcheck" in m || "recaptcha" in m || "too many attempts" in m
+                        }
+
+                        if (showDebugTokenDialog && BuildConfig.DEBUG) {
+                            AlertDialog(
+                                onDismissRequest = { showDebugTokenDialog = false },
+                                title = { Text("App Check Debug Token") },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Sideloaded debug APKs can be rejected by reCAPTCHA Enterprise. Paste a debug token from Firebase Console -> App Check -> Apps -> PricePulse -> Manage debug tokens.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        OutlinedTextField(
+                                            value = debugTokenInput,
+                                            onValueChange = {
+                                                debugTokenInput = it
+                                                debugTokenHint = null
+                                            },
+                                            label = { Text("Firebase Debug Token (UUID)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("appcheck_debug_token_input")
+                                        )
+                                        if (debugTokenHint != null) {
+                                            Text(
+                                                text = debugTokenHint.orEmpty(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            val saved = saveManualAppCheckDebugToken(context, debugTokenInput)
+                                            if (saved) {
+                                                showDebugTokenDialog = false
+                                                onCompareClick(null)
+                                            } else {
+                                                debugTokenHint = "Enter a valid Firebase App Check debug token."
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("save_appcheck_debug_token_button")
+                                    ) {
+                                        Text("Save & Retry")
+                                    }
+                                },
+                                dismissButton = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(
+                                            onClick = {
+                                                clearManualAppCheckDebugToken(context)
+                                                showDebugTokenDialog = false
+                                                onCompareClick(null)
+                                            }
+                                        ) {
+                                            Text("Use reCAPTCHA")
+                                        }
+                                        TextButton(onClick = { showDebugTokenDialog = false }) {
+                                            Text("Cancel")
+                                        }
+                                    }
+                                }
+                            )
+                        }
+
                         Card(
                             shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
@@ -593,8 +671,21 @@ fun CompareScreen(
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Spacer(Modifier.height(10.dp))
-                                Button(onClick = { onCompareClick(null) }) {
-                                    Text("Retry Live Check")
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(onClick = { onCompareClick(null) }) {
+                                        Text("Retry Live Check")
+                                    }
+                                    if (BuildConfig.DEBUG && isAppCheckErr) {
+                                        OutlinedButton(
+                                            onClick = { showDebugTokenDialog = true },
+                                            modifier = Modifier.testTag("open_debug_token_dialog_button")
+                                        ) {
+                                            Text("Use Debug Token")
+                                        }
+                                    }
                                 }
                             }
                         }

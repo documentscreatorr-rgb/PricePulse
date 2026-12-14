@@ -276,14 +276,9 @@ fun InteractiveMovablePinMap(
             }
         }
 
-        // Movable Round-Head Map Pin matching the clean delivery pin style
-        val pinLift by animateDpAsState(
-            targetValue = if (isDragging) 12.dp else 0.dp,
-            animationSpec = spring(stiffness = 500f),
-            label = "pinLift"
-        )
-
-        Box(
+        MovableDeliveryPinOverlay(
+            isDragging = isDragging,
+            showDragTooltip = showDragTooltip,
             modifier = Modifier
                 .align(Alignment.Center)
                 .pointerInput(pinLat, pinLon, mapZoom) {
@@ -297,79 +292,94 @@ fun InteractiveMovablePinMap(
                         }
                     )
                 }
-                .testTag("movable_location_pin"),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (showDragTooltip) {
-                    Surface(
-                        color = Color(0xE614191F),
-                        shape = RoundedCornerShape(10.dp),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.offset(y = (-24).dp - pinLift)
-                    ) {
-                        Text(
-                            text = if (isDragging) "Release to pin" else "Move pin to exact spot",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                }
+                .testTag("movable_location_pin")
+        )
+    }
+}
 
-                Canvas(
-                    modifier = Modifier
-                        .size(width = 48.dp, height = 56.dp)
-                        .offset(y = (-18).dp)
+@Composable
+internal fun MovableDeliveryPinOverlay(
+    isDragging: Boolean,
+    showDragTooltip: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val pinAccent = Color(0xFFE91E63)
+    val pinHalo = Color(0x389C27B0)
+    val pinLift by animateDpAsState(
+        targetValue = if (isDragging) 12.dp else 0.dp,
+        animationSpec = spring(stiffness = 500f),
+        label = "pinLift"
+    )
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (showDragTooltip) {
+                Surface(
+                    color = Color(0xE614191F),
+                    shape = RoundedCornerShape(10.dp),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.offset(y = (-24).dp - pinLift)
                 ) {
-                    val cx = size.width / 2f
-                    val groundY = size.height - 8.dp.toPx()
-                    val liftPx = pinLift.toPx()
-
-                    // Soft tinted oval target halo on ground
-                    val haloRadiusX = if (isDragging) 10.dp.toPx() else 14.dp.toPx()
-                    val haloRadiusY = if (isDragging) 4.dp.toPx() else 6.dp.toPx()
-                    drawOval(
-                        color = pinHalo,
-                        topLeft = Offset(cx - haloRadiusX, groundY - haloRadiusY),
-                        size = Size(haloRadiusX * 2f, haloRadiusY * 2f)
-                    )
-                    drawOval(
-                        color = pinAccent.copy(alpha = 0.5f),
-                        topLeft = Offset(cx - haloRadiusX, groundY - haloRadiusY),
-                        size = Size(haloRadiusX * 2f, haloRadiusY * 2f),
-                        style = Stroke(width = 1.2.dp.toPx())
-                    )
-
-                    // Slim stem
-                    val headCenterY = groundY - 24.dp.toPx() - liftPx
-                    drawLine(
-                        color = Color(0xFF880E4F),
-                        start = Offset(cx, headCenterY + 7.dp.toPx()),
-                        end = Offset(cx, groundY - liftPx * 0.4f),
-                        strokeWidth = 2.6.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-
-                    // Glossy round pin head
-                    val headRadius = 11.dp.toPx()
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFFFF5C8D), pinAccent, Color(0xFFC2185B)),
-                            center = Offset(cx - 3.dp.toPx(), headCenterY - 3.dp.toPx()),
-                            radius = headRadius * 1.4f
-                        ),
-                        radius = headRadius,
-                        center = Offset(cx, headCenterY)
-                    )
-                    // Specular highlight dot
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.65f),
-                        radius = 3.dp.toPx(),
-                        center = Offset(cx - 3.5.dp.toPx(), headCenterY - 3.5.dp.toPx())
+                    Text(
+                        text = if (isDragging) "Release to pin" else "Move pin to exact spot",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
+                Spacer(Modifier.height(2.dp))
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .size(width = 48.dp, height = 56.dp)
+                    .offset(y = (-18).dp)
+            ) {
+                val cx = size.width / 2f
+                val groundY = size.height - 8.dp.toPx()
+                val liftPx = pinLift.toPx()
+
+                val haloRadiusX = if (isDragging) 10.dp.toPx() else 14.dp.toPx()
+                val haloRadiusY = if (isDragging) 4.dp.toPx() else 6.dp.toPx()
+                drawOval(
+                    color = pinHalo,
+                    topLeft = Offset(cx - haloRadiusX, groundY - haloRadiusY),
+                    size = Size(haloRadiusX * 2f, haloRadiusY * 2f)
+                )
+                drawOval(
+                    color = pinAccent.copy(alpha = 0.5f),
+                    topLeft = Offset(cx - haloRadiusX, groundY - haloRadiusY),
+                    size = Size(haloRadiusX * 2f, haloRadiusY * 2f),
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+
+                val headCenterY = groundY - 24.dp.toPx() - liftPx
+                drawLine(
+                    color = Color(0xFF880E4F),
+                    start = Offset(cx, headCenterY + 7.dp.toPx()),
+                    end = Offset(cx, groundY - liftPx * 0.4f),
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                val headRadius = 11.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFF5C8D), pinAccent, Color(0xFFC2185B)),
+                        center = Offset(cx - 3.dp.toPx(), headCenterY - 3.dp.toPx()),
+                        radius = headRadius * 1.4f
+                    ),
+                    radius = headRadius,
+                    center = Offset(cx, headCenterY)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.65f),
+                    radius = 3.dp.toPx(),
+                    center = Offset(cx - 3.5.dp.toPx(), headCenterY - 3.5.dp.toPx())
+                )
             }
         }
     }

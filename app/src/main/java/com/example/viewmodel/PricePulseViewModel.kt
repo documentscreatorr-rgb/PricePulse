@@ -175,10 +175,19 @@ class PricePulseViewModel(
         }
     }
 
+    @Volatile
+    private var pollingPausedForAppCheck: Boolean = false
+
+    private fun isAppCheckMessage(message: String?): Boolean {
+        val m = message.orEmpty().lowercase()
+        return "app check" in m || "appcheck" in m || "too many attempts" in m || "recaptcha" in m
+    }
+
     private fun startLivePollingLoop() {
         viewModelScope.launch {
             while (isActive) {
                 delay(1_000L)
+                if (pollingPausedForAppCheck) continue
                 val remaining = _secondsUntilNextSync.value - 1
                 if (remaining <= 0) {
                     _secondsUntilNextSync.value = _refreshIntervalMinutes.value.coerceIn(1, 5) * 60
@@ -217,6 +226,7 @@ class PricePulseViewModel(
             val result = livePriceRepo.compareProductLive(targetQuery, location)
             result.fold(
                 onSuccess = { comparison ->
+                    pollingPausedForAppCheck = false
                     _comparisonState.value = UiState.Success(comparison)
                     _secondsUntilNextSync.value = _refreshIntervalMinutes.value.coerceIn(1, 5) * 60
                     if (saveToHistory) {
@@ -225,6 +235,9 @@ class PricePulseViewModel(
                     evaluateCurrentAlertsAgainstComparison(comparison)
                 },
                 onFailure = { error ->
+                    if (isAppCheckMessage(error.localizedMessage)) {
+                        pollingPausedForAppCheck = true
+                    }
                     _comparisonState.value = UiState.Error(
                         error.localizedMessage ?: "Unable to fetch live prices right now."
                     )
@@ -267,6 +280,7 @@ class PricePulseViewModel(
     }
 
     fun triggerManualLiveSync() {
+        pollingPausedForAppCheck = false
         _secondsUntilNextSync.value = _refreshIntervalMinutes.value.coerceIn(1, 5) * 60
         viewModelScope.launch {
             performLiveSyncCycle()
@@ -278,7 +292,14 @@ class PricePulseViewModel(
         if (currentComparison != null) {
             livePriceRepo.compareProductLive(currentComparison.query, _activeLocation.value)
                 .onSuccess { refreshed ->
+                    pollingPausedForAppCheck = false
                     _comparisonState.value = UiState.Success(refreshed)
+                }
+                .onFailure { err ->
+                    if (isAppCheckMessage(err.localizedMessage)) {
+                        pollingPausedForAppCheck = true
+                        return
+                    }
                 }
         }
 
@@ -319,6 +340,9 @@ class PricePulseViewModel(
                     }
                 }
             }.onFailure { err ->
+                if (isAppCheckMessage(err.localizedMessage)) {
+                    pollingPausedForAppCheck = true
+                }
                 Log.w(TAG, "Live alert sync failed: ${err.message}")
             }
         } finally {

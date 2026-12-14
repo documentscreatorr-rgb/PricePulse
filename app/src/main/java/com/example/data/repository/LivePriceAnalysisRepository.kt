@@ -21,12 +21,10 @@ import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
-import com.google.firebase.appcheck.FirebaseAppCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -181,15 +179,30 @@ class LivePriceAnalysisRepository {
     }
 
     private fun isAppCheckFailure(e: Exception): Boolean {
-        val msg = e.message.orEmpty().lowercase()
-        return "app check" in msg || "appcheck" in msg
+        val chainText = generateSequence<Throwable>(e) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" | ")
+            .lowercase()
+        return "app check" in chainText ||
+            "appcheck" in chainText ||
+            "too many attempts" in chainText ||
+            "recaptcha" in chainText
+    }
+
+    private fun formatRootError(e: Exception): String {
+        val parts = generateSequence<Throwable>(e) { it.cause }
+            .mapNotNull { it.localizedMessage?.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(2)
+            .toList()
+        return parts.joinToString(" — ").ifBlank { e.javaClass.simpleName }
     }
 
     private suspend fun streamJsonWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
-        prompt: String,
-        allowAppCheckRefresh: Boolean = true
+        prompt: String
     ): String {
         suspend fun collectStream(model: GenerativeModel): String {
             val buffer = StringBuilder()
@@ -211,23 +224,10 @@ class LivePriceAnalysisRepository {
             throw e
         } catch (e: Exception) {
             if (isAppCheckFailure(e)) {
-                if (allowAppCheckRefresh) {
-                    Log.w(TAG, "App Check error with ${AppCheckRuntimeState.activeProvider}; forcing token refresh and retrying once", e)
-                    try {
-                        FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
-                        return streamJsonWithFallback(primary, fallback, prompt, allowAppCheckRefresh = false)
-                    } catch (refreshError: CancellationException) {
-                        throw refreshError
-                    } catch (refreshError: Exception) {
-                        Log.e(TAG, "Forced App Check token refresh failed (${AppCheckRuntimeState.activeProvider})", refreshError)
-                        throw IllegalStateException(
-                            "Firebase App Check verification failed (${AppCheckRuntimeState.activeProvider}): ${refreshError.localizedMessage ?: e.localizedMessage}",
-                            refreshError
-                        )
-                    }
-                }
+                val detail = formatRootError(e)
+                Log.e(TAG, "App Check verification failed (${AppCheckRuntimeState.activeProvider}): $detail", e)
                 throw IllegalStateException(
-                    "Firebase App Check token rejected (${AppCheckRuntimeState.activeProvider}). ${e.localizedMessage.orEmpty()}",
+                    "App Check failed (${AppCheckRuntimeState.activeProvider}): $detail",
                     e
                 )
             }
