@@ -449,6 +449,7 @@ private fun PricePulseAppShell(
                             onOpenLocationPicker = { showLocationSheet = true },
                             onOpenPinPicker = { showPinPickerDialog = true },
                             onManualSyncClick = viewModel::triggerManualLiveSync,
+                            onLiveWebQuoteCaptured = viewModel::updateOfferFromLiveWebsite,
                             onCreateAlert = { name, cat, unit, target, bestPrice, bestPlatform, bestStore ->
                                 viewModel.createPriceAlert(
                                     productName = name,

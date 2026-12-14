@@ -101,7 +101,8 @@ fun PlatformOfferCard(
     onSetAlertForOffer: (PlatformOffer) -> Unit
 ) {
     val platformColor = Color(offer.platform.accentHex)
-    val borderColor = if (isBestOverall) {
+    val isLive = offer.priceVerifiedLive && offer.effectiveTotal > 0.0
+    val borderColor = if (isBestOverall && isLive) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.outlineVariant
@@ -110,7 +111,7 @@ fun PlatformOfferCard(
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isBestOverall) {
+            containerColor = if (isBestOverall && isLive) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
             } else {
                 MaterialTheme.colorScheme.surface
@@ -119,7 +120,7 @@ fun PlatformOfferCard(
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = if (isBestOverall) 1.5.dp else 1.dp,
+                width = if (isBestOverall && isLive) 1.5.dp else 1.dp,
                 color = borderColor,
                 shape = RoundedCornerShape(20.dp)
             )
@@ -157,52 +158,95 @@ fun PlatformOfferCard(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (isBestOverall) {
+                            if (isBestOverall && isLive) {
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
                                     color = MaterialTheme.colorScheme.primary,
                                     shape = CircleShape
                                 ) {
                                     Text(
-                                        text = "BEST PRICE",
+                                        text = "BEST LIVE",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
+                            } else if (isLive) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = "LIVE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                         Text(
-                            text = offer.platform.deliveryTier,
+                            text = "${offer.sourceDomain} • ${offer.platform.deliveryTier}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = formatInr(offer.effectiveTotal),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = if (isBestOverall) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (offer.mrp > offer.listedPrice) {
+                    if (isLive) {
                         Text(
-                            text = "MRP ${formatInr(offer.mrp)} (${offer.discountPercent}% off)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textDecoration = TextDecoration.LineThrough
+                            text = formatInr(offer.effectiveTotal),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = if (isBestOverall) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            fontWeight = FontWeight.Bold
                         )
+                        if (offer.mrp > offer.listedPrice) {
+                            Text(
+                                text = "MRP ${formatInr(offer.mrp)} (${offer.discountPercent}% off)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textDecoration = TextDecoration.LineThrough
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = platformColor.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Live Web",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = platformColor,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            if (offer.matchedProductTitle.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = offer.matchedProductTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -216,55 +260,57 @@ fun PlatformOfferCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "${offer.nearestStoreName} • ${offer.storeDistanceKm} km",
+                    text = offer.nearestStoreName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            if (isLive) {
+                Spacer(Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MetricPill(
-                    icon = Icons.Filled.Schedule,
-                    text = if (offer.deliveryEtaMinutes >= 60) {
-                        "${offer.deliveryEtaMinutes / 60}h ${offer.deliveryEtaMinutes % 60}m"
-                    } else {
-                        "${offer.deliveryEtaMinutes} min"
-                    },
-                    tint = MaterialTheme.colorScheme.tertiary
-                )
-                MetricPill(
-                    icon = Icons.Filled.Bolt,
-                    text = if (offer.deliveryFee == 0.0) "Free Delivery" else "+${formatInr(offer.deliveryFee)} fee",
-                    tint = if (offer.deliveryFee == 0.0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    }
-                )
-                val deltaText = when {
-                    offer.priceDeltaFromAvgPercent < -1.0 -> "${abs(offer.priceDeltaFromAvgPercent).roundToInt()}% below avg"
-                    offer.priceDeltaFromAvgPercent > 1.0 -> "${offer.priceDeltaFromAvgPercent.roundToInt()}% above avg"
-                    else -> "At market avg"
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = CircleShape
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = deltaText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    MetricPill(
+                        icon = Icons.Filled.Schedule,
+                        text = if (offer.deliveryEtaMinutes >= 60) {
+                            "${offer.deliveryEtaMinutes / 60}h ${offer.deliveryEtaMinutes % 60}m"
+                        } else {
+                            "${offer.deliveryEtaMinutes} min"
+                        },
+                        tint = MaterialTheme.colorScheme.tertiary
                     )
+                    MetricPill(
+                        icon = Icons.Filled.Bolt,
+                        text = if (offer.deliveryFee == 0.0) "Free Delivery" else "+${formatInr(offer.deliveryFee)} fee",
+                        tint = if (offer.deliveryFee == 0.0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        }
+                    )
+                    val deltaText = when {
+                        offer.priceDeltaFromAvgPercent < -1.0 -> "${abs(offer.priceDeltaFromAvgPercent).roundToInt()}% below avg"
+                        offer.priceDeltaFromAvgPercent > 1.0 -> "${offer.priceDeltaFromAvgPercent.roundToInt()}% above avg"
+                        else -> "At market avg"
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = deltaText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -276,12 +322,12 @@ fun PlatformOfferCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (offer.inStock) offer.stockNote else "Unavailable • ${offer.stockNote}",
+                    text = offer.stockNote,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (offer.inStock) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isLive) {
+                        MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.error
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -289,30 +335,46 @@ fun PlatformOfferCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = { onSetAlertForOffer(offer) },
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.NotificationsActive,
-                            contentDescription = "Set threshold alert",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Alert")
-                    }
-                    OutlinedButton(
-                        onClick = { onOpenPlatform(offer) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text("Open")
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "Open ${offer.platform.displayName}",
-                            modifier = Modifier.size(14.dp)
-                        )
+                    if (isLive) {
+                        TextButton(
+                            onClick = { onSetAlertForOffer(offer) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = "Set threshold alert",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Alert")
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenPlatform(offer) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Live Site")
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open ${offer.platform.displayName} live site",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { onOpenPlatform(offer) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Load Live Price")
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Load live price on ${offer.platform.displayName}",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

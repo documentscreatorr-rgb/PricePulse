@@ -81,11 +81,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.R
 import com.example.core.DeliveryLocation
-import com.example.core.clearManualAppCheckDebugToken
-import com.example.core.saveManualAppCheckDebugToken
 import com.example.data.model.BuyVerdict
 import com.example.data.model.CommercePlatform
 import com.example.data.model.LiveComparisonResult
@@ -93,8 +90,10 @@ import com.example.data.model.PlatformOffer
 import com.example.data.model.ProductSuggestionCatalog
 import com.example.data.model.SavedComparison
 import com.example.data.model.UiState
+import com.example.data.network.LiveWebsiteProductQuote
 import com.example.ui.components.CreateAlertDialog
 import com.example.ui.components.LivePriceTrendChart
+import com.example.ui.components.LiveStoreWebViewDialog
 import com.example.ui.components.PlatformOfferCard
 import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatInr
@@ -128,14 +127,15 @@ fun CompareScreen(
     onOpenLocationPicker: () -> Unit,
     onOpenPinPicker: () -> Unit,
     onManualSyncClick: () -> Unit,
+    onLiveWebQuoteCaptured: (LiveWebsiteProductQuote) -> Unit,
     onCreateAlert: (name: String, category: String, unit: String, targetPrice: Double, bestPrice: Double, bestPlatform: String, bestStore: String) -> Unit,
     onDeleteSavedComparison: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var pendingAlertSeed by remember { mutableStateOf<AlertSeed?>(null) }
     var showSearchSuggestions by remember { mutableStateOf(false) }
+    var liveBrowserPlatform by remember { mutableStateOf<CommercePlatform?>(null) }
 
     val savedHistoryList = (savedComparisonsState as? UiState.Success)?.data.orEmpty()
     val liveSuggestions = remember(searchQuery, savedHistoryList) {
@@ -577,80 +577,6 @@ fun CompareScreen(
 
                 is UiState.Error -> {
                     item {
-                        var showDebugTokenDialog by remember { mutableStateOf(false) }
-                        var debugTokenInput by remember { mutableStateOf("") }
-                        var debugTokenHint by remember { mutableStateOf<String?>(null) }
-                        val isAppCheckErr = remember(comparisonState.message) {
-                            val m = comparisonState.message.lowercase()
-                            "app check" in m || "appcheck" in m || "recaptcha" in m || "too many attempts" in m
-                        }
-
-                        if (showDebugTokenDialog && BuildConfig.DEBUG) {
-                            AlertDialog(
-                                onDismissRequest = { showDebugTokenDialog = false },
-                                title = { Text("App Check Debug Token") },
-                                text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(
-                                            text = "Sideloaded debug APKs can be rejected by reCAPTCHA Enterprise. Paste a debug token from Firebase Console -> App Check -> Apps -> PricePulse -> Manage debug tokens.",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        OutlinedTextField(
-                                            value = debugTokenInput,
-                                            onValueChange = {
-                                                debugTokenInput = it
-                                                debugTokenHint = null
-                                            },
-                                            label = { Text("Firebase Debug Token (UUID)") },
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("appcheck_debug_token_input")
-                                        )
-                                        if (debugTokenHint != null) {
-                                            Text(
-                                                text = debugTokenHint.orEmpty(),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    }
-                                },
-                                confirmButton = {
-                                    Button(
-                                        onClick = {
-                                            val saved = saveManualAppCheckDebugToken(context, debugTokenInput)
-                                            if (saved) {
-                                                showDebugTokenDialog = false
-                                                onCompareClick(null)
-                                            } else {
-                                                debugTokenHint = "Enter a valid Firebase App Check debug token."
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("save_appcheck_debug_token_button")
-                                    ) {
-                                        Text("Save & Retry")
-                                    }
-                                },
-                                dismissButton = {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        TextButton(
-                                            onClick = {
-                                                clearManualAppCheckDebugToken(context)
-                                                showDebugTokenDialog = false
-                                                onCompareClick(null)
-                                            }
-                                        ) {
-                                            Text("Use reCAPTCHA")
-                                        }
-                                        TextButton(onClick = { showDebugTokenDialog = false }) {
-                                            Text("Cancel")
-                                        }
-                                    }
-                                }
-                            )
-                        }
-
                         Card(
                             shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
@@ -678,12 +604,12 @@ fun CompareScreen(
                                     Button(onClick = { onCompareClick(null) }) {
                                         Text("Retry Live Check")
                                     }
-                                    if (BuildConfig.DEBUG && isAppCheckErr) {
+                                    if (searchQuery.isNotBlank()) {
                                         OutlinedButton(
-                                            onClick = { showDebugTokenDialog = true },
-                                            modifier = Modifier.testTag("open_debug_token_dialog_button")
+                                            onClick = { liveBrowserPlatform = CommercePlatform.AMAZON },
+                                            modifier = Modifier.testTag("open_live_websites_fallback_button")
                                         ) {
-                                            Text("Use Debug Token")
+                                            Text("Open Live Websites")
                                         }
                                     }
                                 }
@@ -700,6 +626,9 @@ fun CompareScreen(
                     item {
                         LiveAnalysisSummaryCard(
                             result = result,
+                            onOpenLiveWebsites = {
+                                liveBrowserPlatform = lowest?.platform ?: CommercePlatform.ZEPTO
+                            },
                             onSetAlertClick = {
                                 if (lowest != null) {
                                     pendingAlertSeed = AlertSeed(
@@ -710,6 +639,16 @@ fun CompareScreen(
                                         bestPrice = lowest.effectiveTotal,
                                         bestPlatform = lowest.platform.displayName,
                                         bestStore = "${lowest.nearestStoreName} (${lowest.storeDistanceKm} km)"
+                                    )
+                                } else {
+                                    pendingAlertSeed = AlertSeed(
+                                        productName = result.normalizedProductName,
+                                        category = result.category,
+                                        unitLabel = result.unitLabel,
+                                        suggestedTarget = 100.0,
+                                        bestPrice = 0.0,
+                                        bestPlatform = "",
+                                        bestStore = ""
                                     )
                                 }
                             }
@@ -734,13 +673,14 @@ fun CompareScreen(
 
                     // Sort Bar
                     item {
+                        val syncedCount = result.offers.count { it.priceVerifiedLive }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${result.offers.size} Platforms Compared",
+                                text = "$syncedCount/${result.offers.size} Live Websites Synced",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -758,23 +698,19 @@ fun CompareScreen(
                     val sortedOffers = when (sortMode) {
                         OfferSortMode.LOWEST_PRICE -> result.offers
                         OfferSortMode.FASTEST_DELIVERY -> result.offers.sortedWith(
-                            compareByDescending<PlatformOffer> { it.inStock }.thenBy { it.deliveryEtaMinutes }
+                            compareByDescending<PlatformOffer> { it.priceVerifiedLive }.thenBy { it.deliveryEtaMinutes }
                         )
                         OfferSortMode.NEAREST_STORE -> result.offers.sortedWith(
-                            compareByDescending<PlatformOffer> { it.inStock }.thenBy { it.storeDistanceKm }
+                            compareByDescending<PlatformOffer> { it.priceVerifiedLive }.thenBy { it.storeDistanceKm }
                         )
                     }
 
                     items(sortedOffers, key = { it.platform.name }) { offer ->
                         PlatformOfferCard(
                             offer = offer,
-                            isBestOverall = offer.platform == lowest?.platform,
+                            isBestOverall = offer.platform == lowest?.platform && offer.priceVerifiedLive,
                             onOpenPlatform = { selected ->
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse(selected.platform.buildSearchUrl(result.normalizedProductName))
-                                )
-                                context.startActivity(intent)
+                                liveBrowserPlatform = selected.platform
                             },
                             onSetAlertForOffer = { selected ->
                                 pendingAlertSeed = AlertSeed(
@@ -862,11 +798,23 @@ fun CompareScreen(
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+    val activeBrowserPlatform = liveBrowserPlatform
+    if (activeBrowserPlatform != null) {
+        val currentResult = (comparisonState as? UiState.Success)?.data
+        LiveStoreWebViewDialog(
+            query = currentResult?.query ?: searchQuery.trim(),
+            initialPlatform = activeBrowserPlatform,
+            offers = currentResult?.offers.orEmpty(),
+            onLivePriceCaptured = onLiveWebQuoteCaptured,
+            onDismiss = { liveBrowserPlatform = null }
+        )
+    }
 }
 
 @Composable
 private fun LiveAnalysisSummaryCard(
     result: LiveComparisonResult,
+    onOpenLiveWebsites: () -> Unit,
     onSetAlertClick: () -> Unit
 ) {
     val lowest = result.lowestOffer
@@ -955,12 +903,16 @@ private fun LiveAnalysisSummaryCard(
             ) {
                 SummaryStatTile(
                     label = "Max Savings",
-                    value = "${formatInr(result.savingsAmount)} (${result.savingsPercent.roundToInt()}%)",
+                    value = if (result.savingsAmount > 0.0) {
+                        "${formatInr(result.savingsAmount)} (${result.savingsPercent.roundToInt()}%)"
+                    } else {
+                        "Live Web"
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 SummaryStatTile(
                     label = "Market Avg",
-                    value = formatInr(result.marketAveragePrice),
+                    value = if (result.marketAveragePrice > 0.0) formatInr(result.marketAveragePrice) else "--",
                     modifier = Modifier.weight(1f)
                 )
                 SummaryStatTile(
@@ -1002,6 +954,25 @@ private fun LiveAnalysisSummaryCard(
             }
 
             Spacer(Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onOpenLiveWebsites,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("browse_all_live_websites_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Storefront,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Browse & Sync All 8 Live Websites")
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             Button(
                 onClick = onSetAlertClick,

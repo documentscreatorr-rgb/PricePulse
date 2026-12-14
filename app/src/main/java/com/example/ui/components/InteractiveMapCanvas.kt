@@ -68,13 +68,19 @@ internal object MapTileCache {
 
     fun get(key: String): ImageBitmap? = cache.get(key)
 
-    suspend fun fetchIfNeeded(z: Int, x: Int, y: Int): Boolean {
-        val key = "$z/$x/$y"
+    suspend fun fetchIfNeeded(z: Int, x: Int, y: Int, satellite: Boolean = false): Boolean {
+        val prefix = if (satellite) "sat" else "map"
+        val key = "$prefix/$z/$x/$y"
         if (cache.get(key) != null || !inFlight.add(key)) return false
         return try {
             val bitmap = withContext(Dispatchers.IO) {
-                downloadTile("https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png")
-                    ?: downloadTile("https://tile.openstreetmap.org/$z/$x/$y.png")
+                if (satellite) {
+                    downloadTile("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x")
+                        ?: downloadTile("https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png")
+                } else {
+                    downloadTile("https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png")
+                        ?: downloadTile("https://tile.openstreetmap.org/$z/$x/$y.png")
+                }
             }
             if (bitmap != null) {
                 cache.put(key, bitmap)
@@ -138,6 +144,7 @@ fun InteractiveMovablePinMap(
     mapZoom: Float,
     isDragging: Boolean,
     showDragTooltip: Boolean,
+    useSatelliteLayer: Boolean = false,
     onCoordinatesChange: (Double, Double) -> Unit,
     onZoomChange: (Float) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
@@ -154,6 +161,7 @@ fun InteractiveMovablePinMap(
     val scale = 2.0.pow((mapZoom - tileZ).toDouble()).toFloat()
     val scaledTilePx = (baseTilePx * scale).coerceAtLeast(32f)
     val (centerTileX, centerTileY) = latLonToTileCoords(pinLat, pinLon, tileZ)
+    val layerPrefix = if (useSatelliteLayer) "sat" else "map"
 
     fun applyPanDelta(panDxPx: Float, panDyPx: Float, invertMapPan: Boolean) {
         val sign = if (invertMapPan) -1f else 1f
@@ -163,7 +171,7 @@ fun InteractiveMovablePinMap(
         onCoordinatesChange(nextLat, nextLon)
     }
 
-    LaunchedEffect(centerTileX.roundToInt(), centerTileY.roundToInt(), tileZ, mapWidthPx, mapHeightPx) {
+    LaunchedEffect(centerTileX.roundToInt(), centerTileY.roundToInt(), tileZ, mapWidthPx, mapHeightPx, useSatelliteLayer) {
         if (mapWidthPx <= 0 || mapHeightPx <= 0) return@LaunchedEffect
         val centerX = mapWidthPx / 2f
         val centerY = mapHeightPx / 2f
@@ -176,10 +184,10 @@ fun InteractiveMovablePinMap(
             val wrappedTx = ((tx % maxTiles) + maxTiles) % maxTiles
             for (ty in minTy..maxTy) {
                 if (ty < 0 || ty >= maxTiles) continue
-                val key = "$tileZ/$wrappedTx/$ty"
+                val key = "$layerPrefix/$tileZ/$wrappedTx/$ty"
                 if (MapTileCache.get(key) == null) {
                     launch {
-                        if (MapTileCache.fetchIfNeeded(tileZ, wrappedTx, ty)) {
+                        if (MapTileCache.fetchIfNeeded(tileZ, wrappedTx, ty, satellite = useSatelliteLayer)) {
                             tileRevision++
                         }
                     }
@@ -256,7 +264,7 @@ fun InteractiveMovablePinMap(
                 for (ty in minTy..maxTy) {
                     if (ty < 0 || ty >= maxTiles) continue
                     val top = centerY + ((ty - centerTileY) * scaledTilePx).toFloat()
-                    val key = "$tileZ/$wrappedTx/$ty"
+                    val key = "$layerPrefix/$tileZ/$wrappedTx/$ty"
                     val cached = MapTileCache.get(key)
                     if (cached != null) {
                         drawImage(

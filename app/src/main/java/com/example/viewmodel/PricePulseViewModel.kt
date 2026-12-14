@@ -11,6 +11,7 @@ import com.example.data.model.PriceDropNotification
 import com.example.data.model.SavedComparison
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.network.LiveWebsiteProductQuote
 import com.example.data.repository.LivePriceAnalysisRepository
 import com.example.data.repository.PricePulseFirestoreRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -229,7 +230,7 @@ class PricePulseViewModel(
                     pollingPausedForAppCheck = false
                     _comparisonState.value = UiState.Success(comparison)
                     _secondsUntilNextSync.value = _refreshIntervalMinutes.value.coerceIn(1, 5) * 60
-                    if (saveToHistory) {
+                    if (saveToHistory && comparison.lowestOffer != null) {
                         firestoreRepo.saveComparison(currentUserId, comparison)
                     }
                     evaluateCurrentAlertsAgainstComparison(comparison)
@@ -243,6 +244,18 @@ class PricePulseViewModel(
                     )
                 }
             )
+        }
+    }
+
+    fun updateOfferFromLiveWebsite(quote: LiveWebsiteProductQuote) {
+        val current = (_comparisonState.value as? UiState.Success)?.data ?: return
+        val updated = livePriceRepo.applyLiveWebViewQuote(current, quote, _activeLocation.value)
+        _comparisonState.value = UiState.Success(updated)
+        viewModelScope.launch {
+            if (updated.lowestOffer != null) {
+                firestoreRepo.saveComparison(currentUserId, updated)
+                evaluateCurrentAlertsAgainstComparison(updated)
+            }
         }
     }
 

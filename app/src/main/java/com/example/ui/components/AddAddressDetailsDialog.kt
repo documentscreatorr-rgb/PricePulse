@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.OpenInNew
@@ -117,6 +118,8 @@ fun AddAddressDetailsDialog(
     }
 
     var showFullMapChangePicker by remember { mutableStateOf(false) }
+    var selectedLayer by remember { mutableStateOf(GoogleMapLayerStyle.DEFAULT) }
+    var showGoogleMapsWebSync by remember { mutableStateOf(false) }
 
     // Reverse geocode whenever the preview map pin moves and settles
     LaunchedEffect(pinLat, pinLon, isDraggingMap) {
@@ -142,6 +145,20 @@ fun AddAddressDetailsDialog(
             },
             onRequestGpsCoordinates = onRequestGpsCoordinates,
             onDismiss = { showFullMapChangePicker = false }
+        )
+    }
+
+    if (showGoogleMapsWebSync) {
+        GoogleMapsWebPinPickerDialog(
+            initialLat = pinLat,
+            initialLon = pinLon,
+            onCoordinatesPicked = { lat, lon ->
+                pinLat = lat
+                pinLon = lon
+                mapZoom = 16.5f
+                showGoogleMapsWebSync = false
+            },
+            onDismiss = { showGoogleMapsWebSync = false }
         )
     }
 
@@ -236,6 +253,7 @@ fun AddAddressDetailsDialog(
                                 mapZoom = mapZoom,
                                 isDragging = isDraggingMap,
                                 showDragTooltip = false,
+                                layerStyle = selectedLayer,
                                 onCoordinatesChange = { lat, lon ->
                                     pinLat = lat
                                     pinLon = lon
@@ -245,19 +263,50 @@ fun AddAddressDetailsDialog(
                                 modifier = Modifier.fillMaxSize()
                             )
 
-                            // Top-right button to open exact pin directly in Google Maps app
+                            // Top-left Google Maps layer toggle (Default / Satellite)
+                            MapMiniControlButton(
+                                onClick = {
+                                    selectedLayer = if (selectedLayer == GoogleMapLayerStyle.DEFAULT) {
+                                        GoogleMapLayerStyle.SATELLITE
+                                    } else {
+                                        GoogleMapLayerStyle.DEFAULT
+                                    }
+                                },
+                                testTag = "preview_toggle_layer",
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Layers,
+                                    contentDescription = "Toggle map layer",
+                                    tint = if (selectedLayer == GoogleMapLayerStyle.SATELLITE) {
+                                        GoogleMapsBlue
+                                    } else {
+                                        GoogleMapsInk
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            // Top-right button to open exact pin in Google Maps (or sync via live Google Maps Web)
                             Surface(
                                 onClick = {
-                                    openCoordinatesInGoogleMaps(
-                                        context = context,
-                                        latitude = pinLat,
-                                        longitude = pinLon,
-                                        label = resolvedLocation.area.ifBlank { resolvedLocation.city }
-                                    )
+                                    if (!usingGoogleMaps) {
+                                        showGoogleMapsWebSync = true
+                                    } else {
+                                        openCoordinatesInGoogleMaps(
+                                            context = context,
+                                            latitude = pinLat,
+                                            longitude = pinLon,
+                                            label = resolvedLocation.area.ifBlank { resolvedLocation.city }
+                                        )
+                                    }
                                 },
-                                color = Color(0xF2FFFFFF),
-                                shape = RoundedCornerShape(10.dp),
-                                shadowElevation = 3.dp,
+                                color = Color(0xF5FFFFFF),
+                                shape = RoundedCornerShape(18.dp),
+                                shadowElevation = 4.dp,
+                                border = BorderStroke(0.5.dp, Color(0x1F000000)),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(10.dp)
@@ -265,25 +314,25 @@ fun AddAddressDetailsDialog(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.OpenInNew,
-                                        contentDescription = "Open in Google Maps",
-                                        tint = Color(0xFF1A73E8),
+                                        contentDescription = "Google Maps",
+                                        tint = GoogleMapsBlue,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = "Google Maps",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF1F2937),
+                                        color = GoogleMapsInk,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
 
-                            // Compact Zoom + GPS Controls on right edge of preview map
+                            // Compact Google Maps Zoom + GPS Controls on right edge of preview map
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -291,24 +340,24 @@ fun AddAddressDetailsDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 MapMiniControlButton(
-                                    onClick = { mapZoom = (mapZoom + 1f).coerceIn(4f, 18f) },
+                                    onClick = { mapZoom = (mapZoom + 1f).coerceIn(4f, 20f) },
                                     testTag = "preview_zoom_in"
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Add,
                                         contentDescription = "Zoom in",
-                                        tint = Color(0xFF1F2937),
+                                        tint = GoogleMapsInk,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 MapMiniControlButton(
-                                    onClick = { mapZoom = (mapZoom - 1f).coerceIn(4f, 18f) },
+                                    onClick = { mapZoom = (mapZoom - 1f).coerceIn(4f, 20f) },
                                     testTag = "preview_zoom_out"
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Remove,
                                         contentDescription = "Zoom out",
-                                        tint = Color(0xFF1F2937),
+                                        tint = GoogleMapsInk,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -321,7 +370,7 @@ fun AddAddressDetailsDialog(
                                                 .onSuccess { (lat, lon) ->
                                                     pinLat = lat
                                                     pinLon = lon
-                                                    mapZoom = 16.2f
+                                                    mapZoom = 16.5f
                                                 }
                                                 .onFailure { err ->
                                                     gpsError = err.localizedMessage
@@ -335,34 +384,16 @@ fun AddAddressDetailsDialog(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = accentRose
+                                            color = GoogleMapsBlue
                                         )
                                     } else {
                                         Icon(
                                             imageVector = Icons.Filled.MyLocation,
                                             contentDescription = "Use current GPS",
-                                            tint = accentRose,
+                                            tint = GoogleMapsBlue,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
-                                }
-                            }
-
-                            // Show fallback attribution only when Google Maps API key is not configured yet
-                            if (!usingGoogleMaps) {
-                                Surface(
-                                    color = Color(0xCCFFFFFF),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(10.dp)
-                                ) {
-                                    Text(
-                                        text = "Add MAPS_API_KEY for live Google Maps",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF1F2937),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
                                 }
                             }
                         }
@@ -697,13 +728,15 @@ fun AddAddressDetailsDialog(
 private fun MapMiniControlButton(
     onClick: () -> Unit,
     testTag: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Surface(
         shape = CircleShape,
-        color = Color(0xF2FFFFFF),
-        shadowElevation = 3.dp,
-        modifier = Modifier.size(36.dp)
+        color = Color(0xF5FFFFFF),
+        shadowElevation = 4.dp,
+        border = BorderStroke(0.5.dp, Color(0x1F000000)),
+        modifier = modifier.size(36.dp)
     ) {
         IconButton(
             onClick = onClick,

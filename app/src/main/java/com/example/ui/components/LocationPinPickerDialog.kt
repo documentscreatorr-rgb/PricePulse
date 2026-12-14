@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,29 +22,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -59,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -88,8 +91,12 @@ fun LocationPinPickerDialog(
 
     var pinLat by remember { mutableDoubleStateOf(initialLocation.latitude) }
     var pinLon by remember { mutableDoubleStateOf(initialLocation.longitude) }
-    var mapZoom by remember { mutableFloatStateOf(16.0f) }
+    var mapZoom by remember { mutableFloatStateOf(16.5f) }
     var isDraggingMap by remember { mutableStateOf(false) }
+
+    var selectedLayer by remember { mutableStateOf(GoogleMapLayerStyle.DEFAULT) }
+    var showLayerMenu by remember { mutableStateOf(false) }
+    var showGoogleMapsWebSync by remember { mutableStateOf(false) }
 
     var resolvedLocation by remember { mutableStateOf(initialLocation) }
     var isResolvingAddress by remember { mutableStateOf(false) }
@@ -99,7 +106,7 @@ fun LocationPinPickerDialog(
     var isSearching by remember { mutableStateOf(false) }
     var isFetchingGps by remember { mutableStateOf(false) }
 
-    val accentRose = Color(0xFFE91E63)
+    val usingNativeGoogleMaps = remember { isGoogleMapsKeyConfigured() }
 
     // Live search-as-you-type location suggestions
     LaunchedEffect(searchInput) {
@@ -110,7 +117,7 @@ fun LocationPinPickerDialog(
             return@LaunchedEffect
         }
         isSearching = true
-        delay(260L)
+        delay(240L)
         searchSuggestions = LocationHelper.searchLocationSuggestions(context, q, maxResults = 5)
         isSearching = false
     }
@@ -119,7 +126,7 @@ fun LocationPinPickerDialog(
     LaunchedEffect(pinLat, pinLon, isDraggingMap) {
         if (isDraggingMap) return@LaunchedEffect
         isResolvingAddress = true
-        delay(350L)
+        delay(320L)
         resolvedLocation = LocationHelper.reverseGeocode(context, pinLat, pinLon)
         isResolvingAddress = false
     }
@@ -128,11 +135,12 @@ fun LocationPinPickerDialog(
         keyboardController?.hide()
         pinLat = found.latitude
         pinLon = found.longitude
-        mapZoom = 16.2f
+        mapZoom = 16.5f
         resolvedLocation = found
         searchInput = ""
         searchSuggestions = emptyList()
         searchError = null
+        showLayerMenu = false
     }
 
     fun triggerSearch() {
@@ -151,6 +159,20 @@ fun LocationPinPickerDialog(
         }
     }
 
+    if (showGoogleMapsWebSync) {
+        GoogleMapsWebPinPickerDialog(
+            initialLat = pinLat,
+            initialLon = pinLon,
+            onCoordinatesPicked = { lat, lon ->
+                pinLat = lat
+                pinLon = lon
+                mapZoom = 16.5f
+                showGoogleMapsWebSync = false
+            },
+            onDismiss = { showGoogleMapsWebSync = false }
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -159,9 +181,13 @@ fun LocationPinPickerDialog(
             dismissOnClickOutside = false
         )
     ) {
-        BackHandler(onBack = onDismiss)
-
-        val usingGoogleMaps = remember { isGoogleMapsKeyConfigured() }
+        BackHandler {
+            if (showLayerMenu) {
+                showLayerMenu = false
+            } else {
+                onDismiss()
+            }
+        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             DeliveryGoogleMapCanvas(
@@ -170,35 +196,41 @@ fun LocationPinPickerDialog(
                 mapZoom = mapZoom,
                 isDragging = isDraggingMap,
                 showDragTooltip = true,
+                layerStyle = selectedLayer,
                 onCoordinatesChange = { lat, lon ->
                     pinLat = lat
                     pinLon = lon
                 },
                 onZoomChange = { z -> mapZoom = z },
-                onDraggingChange = { dragging -> isDraggingMap = dragging },
+                onDraggingChange = { dragging ->
+                    isDraggingMap = dragging
+                    if (dragging) showLayerMenu = false
+                },
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Top Search Bar + Live Suggestions + Quick Hubs Overlay
+            // Google Maps Floating Pill Search Bar + Quick Category/Hub Chips
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                Surface(
+                    shape = RoundedCornerShape(if (searchSuggestions.isNotEmpty()) 22.dp else 28.dp),
+                    color = Color.White,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(0.5.dp, Color(0x1F000000)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
@@ -208,8 +240,9 @@ fun LocationPinPickerDialog(
                                     .testTag("close_pin_picker_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    contentDescription = "Back"
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = GoogleMapsInk
                                 )
                             }
                             OutlinedTextField(
@@ -220,7 +253,8 @@ fun LocationPinPickerDialog(
                                 },
                                 placeholder = {
                                     Text(
-                                        text = "Search area, street or pincode...",
+                                        text = "Search here",
+                                        color = GoogleMapsMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -229,8 +263,12 @@ fun LocationPinPickerDialog(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { triggerSearch() }),
                                 colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = GoogleMapsInk,
+                                    unfocusedTextColor = GoogleMapsInk,
                                     unfocusedBorderColor = Color.Transparent,
-                                    focusedBorderColor = Color.Transparent
+                                    focusedBorderColor = Color.Transparent,
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -244,7 +282,11 @@ fun LocationPinPickerDialog(
                                     },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Clear search",
+                                        tint = GoogleMapsMuted
+                                    )
                                 }
                             }
                             IconButton(
@@ -257,12 +299,14 @@ fun LocationPinPickerDialog(
                                 if (isSearching) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
+                                        strokeWidth = 2.dp,
+                                        color = GoogleMapsBlue
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Filled.Search,
-                                        contentDescription = "Search location"
+                                        contentDescription = "Search location",
+                                        tint = if (searchInput.isNotBlank()) GoogleMapsBlue else GoogleMapsMuted
                                     )
                                 }
                             }
@@ -270,7 +314,7 @@ fun LocationPinPickerDialog(
 
                         AnimatedVisibility(visible = searchSuggestions.isNotEmpty()) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                HorizontalDivider(color = Color(0x1A000000))
                                 searchSuggestions.forEachIndexed { idx, suggestion ->
                                     Row(
                                         modifier = Modifier
@@ -280,25 +324,34 @@ fun LocationPinPickerDialog(
                                             .testTag("map_suggestion_$idx"),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.LocationOn,
-                                            contentDescription = null,
-                                            tint = accentRose,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(10.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFFF1F3F4),
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.LocationOn,
+                                                    contentDescription = null,
+                                                    tint = GoogleMapsMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = suggestion.area,
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.Medium,
+                                                color = GoogleMapsInk,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "${suggestion.city} • ${suggestion.pincode}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = GoogleMapsMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -306,7 +359,7 @@ fun LocationPinPickerDialog(
                                     }
                                     if (idx < searchSuggestions.lastIndex) {
                                         HorizontalDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                            color = Color(0x14000000),
                                             modifier = Modifier.padding(horizontal = 16.dp)
                                         )
                                     }
@@ -316,24 +369,67 @@ fun LocationPinPickerDialog(
                     }
                 }
 
+                // Google Maps style floating pill chips
                 if (searchSuggestions.isEmpty()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp)
                     ) {
+                        if (!usingNativeGoogleMaps) {
+                            item {
+                                Surface(
+                                    onClick = { showGoogleMapsWebSync = true },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = GoogleMapsBlue,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.testTag("open_google_maps_web_chip")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.LocationOn,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Live Google Maps",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(LocationHelper.presetLocations) { preset ->
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color.White,
                                 shadowElevation = 3.dp,
+                                border = BorderStroke(0.5.dp, Color(0x1A000000)),
                                 modifier = Modifier.clickable { selectSearchLocation(preset) }
                             ) {
-                                Text(
-                                    text = "${preset.area} (${preset.city})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocationOn,
+                                        contentDescription = null,
+                                        tint = GoogleMapsPinRed,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "${preset.area}, ${preset.city}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = GoogleMapsInk
+                                    )
+                                }
                             }
                         }
                     }
@@ -355,30 +451,46 @@ fun LocationPinPickerDialog(
                 }
             }
 
-            // Right-side Map Controls (Zoom +, Zoom -, Recenter GPS)
+            // Google Maps Floating Right-Side Controls (Layers, Zoom +/-, My Location)
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(end = 14.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FilledTonalIconButton(
-                    onClick = { mapZoom = (mapZoom + 1f).coerceIn(4f, 18f) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("map_zoom_in_button")
+                GoogleMapsFloatingActionCircle(
+                    onClick = { showLayerMenu = !showLayerMenu },
+                    testTag = "map_layers_button",
+                    containerColor = if (showLayerMenu) Color(0xFFE8F0FE) else Color.White
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Zoom in")
+                    Icon(
+                        imageVector = Icons.Filled.Layers,
+                        contentDescription = "Map layers",
+                        tint = if (showLayerMenu || selectedLayer != GoogleMapLayerStyle.DEFAULT) {
+                            GoogleMapsBlue
+                        } else {
+                            GoogleMapsInk
+                        },
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
-                FilledTonalIconButton(
-                    onClick = { mapZoom = (mapZoom - 1f).coerceIn(4f, 18f) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("map_zoom_out_button")
-                ) {
-                    Icon(Icons.Filled.Remove, contentDescription = "Zoom out")
-                }
-                FilledTonalIconButton(
+
+                GoogleMapsLayerMenuCard(
+                    visible = showLayerMenu,
+                    selectedLayer = selectedLayer,
+                    onSelectLayer = { style ->
+                        selectedLayer = style
+                        showLayerMenu = false
+                    }
+                )
+
+                GoogleMapsZoomControlPill(
+                    onZoomIn = { mapZoom = (mapZoom + 1f).coerceIn(4f, 20f) },
+                    onZoomOut = { mapZoom = (mapZoom - 1f).coerceIn(4f, 20f) }
+                )
+
+                GoogleMapsFloatingActionCircle(
                     onClick = {
                         scope.launch {
                             isFetchingGps = true
@@ -387,7 +499,7 @@ fun LocationPinPickerDialog(
                                 .onSuccess { (lat, lon) ->
                                     pinLat = lat
                                     pinLon = lon
-                                    mapZoom = 16.2f
+                                    mapZoom = 17.0f
                                 }
                                 .onFailure { err ->
                                     searchError = err.localizedMessage ?: "Unable to fetch GPS."
@@ -396,177 +508,188 @@ fun LocationPinPickerDialog(
                         }
                     },
                     enabled = !isFetchingGps,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("map_recenter_gps_button")
+                    testTag = "map_recenter_gps_button"
                 ) {
                     if (isFetchingGps) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = GoogleMapsBlue
                         )
                     } else {
                         Icon(
-                            Icons.Filled.MyLocation,
-                            contentDescription = "Center on current GPS",
-                            tint = accentRose
+                            imageVector = Icons.Filled.MyLocation,
+                            contentDescription = "My location",
+                            tint = GoogleMapsBlue,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
 
-            // Bottom Pinned Address Confirmation Card
+            // Google Maps Bottom Dropped-Pin Sheet
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (!usingGoogleMaps) {
-                    Surface(
-                        color = Color(0xCCFFFFFF),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text(
-                            text = "Add MAPS_API_KEY for live Google Maps • © OSM",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF1F2937),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
                 Card(
-                    shape = RoundedCornerShape(22.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
                     ) {
+                        // Google Maps style sheet drag handle
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFDADCE0))
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "PINNED DELIVERY POINT",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accentRose,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = GoogleMapsPinRed.copy(alpha = 0.12f),
+                                modifier = Modifier.size(38.dp)
                             ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocationOn,
+                                        contentDescription = null,
+                                        tint = GoogleMapsPinRed,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (isResolvingAddress || isDraggingMap) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = GoogleMapsBlue
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (isDraggingMap) "Move map to place pin..." else "Finding address...",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = GoogleMapsInk,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = resolvedLocation.area.ifBlank { resolvedLocation.city },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoogleMapsInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "${resolvedLocation.shortLabel}, ${resolvedLocation.pincode}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = GoogleMapsMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = String.format(Locale.US, "%.4f, %.4f", pinLat, pinLon),
+                                    text = String.format(Locale.US, "%.5f, %.5f", pinLat, pinLon),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = GoogleMapsBlue
                                 )
-                                Surface(
-                                    onClick = {
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!usingNativeGoogleMaps) {
+                                        showGoogleMapsWebSync = true
+                                    } else {
                                         openCoordinatesInGoogleMaps(
                                             context = context,
                                             latitude = pinLat,
                                             longitude = pinLon,
                                             label = resolvedLocation.area.ifBlank { resolvedLocation.city }
                                         )
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0x1A1A73E8),
-                                    modifier = Modifier.testTag("picker_open_google_maps")
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.OpenInNew,
-                                            contentDescription = "Open in Google Maps",
-                                            tint = Color(0xFF1A73E8),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "Maps",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF1A73E8),
-                                            fontWeight = FontWeight.SemiBold
-                                        )
                                     }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-
-                        if (isResolvingAddress || isDraggingMap) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = accentRose
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                border = BorderStroke(1.dp, Color(0xFFDADCE0)),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("picker_open_google_maps")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.OpenInNew,
+                                    contentDescription = "Google Maps",
+                                    tint = GoogleMapsBlue,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (isDraggingMap) "Move pin to exact spot..." else "Resolving nearest address & pincode...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "Google Maps",
+                                    color = GoogleMapsBlue,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             }
-                        } else {
-                            Text(
-                                text = resolvedLocation.area.ifBlank { resolvedLocation.city },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "${resolvedLocation.shortLabel}, ${resolvedLocation.pincode}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
 
-                        Spacer(Modifier.height(14.dp))
-
-                        Button(
-                            onClick = {
-                                onConfirmLocation(
-                                    resolvedLocation.copy(
-                                        latitude = pinLat,
-                                        longitude = pinLon
+                            Button(
+                                onClick = {
+                                    onConfirmLocation(
+                                        resolvedLocation.copy(
+                                            latitude = pinLat,
+                                            longitude = pinLon
+                                        )
                                     )
+                                },
+                                enabled = !isDraggingMap && !isResolvingAddress,
+                                shape = RoundedCornerShape(24.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GoogleMapsBlue,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("confirm_pinned_location_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            },
-                            enabled = !isDraggingMap && !isResolvingAddress,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentRose,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("confirm_pinned_location_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Confirm Location", fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Confirm Pin", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

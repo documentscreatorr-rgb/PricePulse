@@ -30,26 +30,130 @@ enum class CommercePlatform(
     val shortCode: String,
     val deliveryTier: String,
     val accentHex: Long,
-    val searchBaseUrl: String
+    val searchBaseUrl: String,
+    val primaryDomain: String,
+    val allowedHostSuffixes: List<String>,
+    val defaultEtaMinutes: Int,
+    val defaultDeliveryFee: Double,
+    val defaultStoreDistanceKm: Double
 ) {
-    ZEPTO("Zepto", "ZP", "10-Min Quick", 0xFF7B2CBF, "https://www.zeptonow.com/search?query="),
-    BLINKIT("Blinkit", "BK", "10-Min Quick", 0xFFD97706, "https://blinkit.com/s/?q="),
-    INSTAMART("Instamart", "IM", "15-Min Quick", 0xFFEA580C, "https://www.swiggy.com/instamart/search?query="),
-    BIGBASKET("BigBasket", "BB", "Express / Slot", 0xFF15803D, "https://www.bigbasket.com/ps/?q="),
-    AMAZON("Amazon", "AZ", "Fresh / Same-Day", 0xFF0F766E, "https://www.amazon.in/s?k="),
-    FLIPKART("Flipkart", "FK", "Minutes / Next-Day", 0xFF1D4ED8, "https://www.flipkart.com/search?q="),
-    CITYMALL("CityMall", "CM", "Value Local", 0xFFBE185D, "https://www.citymall.live/"),
-    MEESHO("Meesho", "MS", "Value Direct", 0xFF9333EA, "https://www.meesho.com/search?q=");
+    ZEPTO(
+        displayName = "Zepto",
+        shortCode = "ZP",
+        deliveryTier = "10-Min Quick",
+        accentHex = 0xFF7B2CBF,
+        searchBaseUrl = "https://www.zeptonow.com/search?query=",
+        primaryDomain = "zeptonow.com",
+        allowedHostSuffixes = listOf("zeptonow.com", "zepto.co.in"),
+        defaultEtaMinutes = 12,
+        defaultDeliveryFee = 15.0,
+        defaultStoreDistanceKm = 1.4
+    ),
+    BLINKIT(
+        displayName = "Blinkit",
+        shortCode = "BK",
+        deliveryTier = "10-Min Quick",
+        accentHex = 0xFFD97706,
+        searchBaseUrl = "https://blinkit.com/s/?q=",
+        primaryDomain = "blinkit.com",
+        allowedHostSuffixes = listOf("blinkit.com"),
+        defaultEtaMinutes = 11,
+        defaultDeliveryFee = 15.0,
+        defaultStoreDistanceKm = 1.2
+    ),
+    INSTAMART(
+        displayName = "Instamart",
+        shortCode = "IM",
+        deliveryTier = "15-Min Quick",
+        accentHex = 0xFFEA580C,
+        searchBaseUrl = "https://www.swiggy.com/instamart/search?query=",
+        primaryDomain = "swiggy.com",
+        allowedHostSuffixes = listOf("swiggy.com"),
+        defaultEtaMinutes = 16,
+        defaultDeliveryFee = 19.0,
+        defaultStoreDistanceKm = 1.8
+    ),
+    BIGBASKET(
+        displayName = "BigBasket",
+        shortCode = "BB",
+        deliveryTier = "Express / Slot",
+        accentHex = 0xFF15803D,
+        searchBaseUrl = "https://www.bigbasket.com/ps/?q=",
+        primaryDomain = "bigbasket.com",
+        allowedHostSuffixes = listOf("bigbasket.com"),
+        defaultEtaMinutes = 35,
+        defaultDeliveryFee = 10.0,
+        defaultStoreDistanceKm = 2.6
+    ),
+    AMAZON(
+        displayName = "Amazon",
+        shortCode = "AZ",
+        deliveryTier = "Fresh / Same-Day",
+        accentHex = 0xFF0F766E,
+        searchBaseUrl = "https://www.amazon.in/s?k=",
+        primaryDomain = "amazon.in",
+        allowedHostSuffixes = listOf("amazon.in"),
+        defaultEtaMinutes = 120,
+        defaultDeliveryFee = 0.0,
+        defaultStoreDistanceKm = 4.2
+    ),
+    FLIPKART(
+        displayName = "Flipkart",
+        shortCode = "FK",
+        deliveryTier = "Minutes / Next-Day",
+        accentHex = 0xFF1D4ED8,
+        searchBaseUrl = "https://www.flipkart.com/search?q=",
+        primaryDomain = "flipkart.com",
+        allowedHostSuffixes = listOf("flipkart.com"),
+        defaultEtaMinutes = 90,
+        defaultDeliveryFee = 0.0,
+        defaultStoreDistanceKm = 3.8
+    ),
+    CITYMALL(
+        displayName = "CityMall",
+        shortCode = "CM",
+        deliveryTier = "Value Local",
+        accentHex = 0xFFBE185D,
+        searchBaseUrl = "https://www.citymall.live/search?q=",
+        primaryDomain = "citymall.live",
+        allowedHostSuffixes = listOf("citymall.live"),
+        defaultEtaMinutes = 180,
+        defaultDeliveryFee = 0.0,
+        defaultStoreDistanceKm = 5.0
+    ),
+    MEESHO(
+        displayName = "Meesho",
+        shortCode = "MS",
+        deliveryTier = "Value Direct",
+        accentHex = 0xFF9333EA,
+        searchBaseUrl = "https://www.meesho.com/search?q=",
+        primaryDomain = "meesho.com",
+        allowedHostSuffixes = listOf("meesho.com"),
+        defaultEtaMinutes = 240,
+        defaultDeliveryFee = 0.0,
+        defaultStoreDistanceKm = 6.5
+    );
 
     fun buildSearchUrl(query: String): String {
-        return if (this == CITYMALL) {
-            searchBaseUrl
-        } else {
-            searchBaseUrl + Uri.encode(query)
+        val clean = query.trim()
+        return searchBaseUrl + Uri.encode(clean)
+    }
+
+    fun isAllowedUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+        if (!parsed.scheme.equals("https", ignoreCase = true)) return false
+        val host = parsed.host?.lowercase()?.trimEnd('.') ?: return false
+        return allowedHostSuffixes.any { suffix ->
+            host == suffix || host.endsWith(".$suffix")
         }
     }
 
     companion object {
+        fun isAnyAllowedShoppingUrl(url: String?): Boolean {
+            return entries.any { it.isAllowedUrl(url) }
+        }
+
         fun fromNameOrNull(raw: String): CommercePlatform? {
             val cleaned = raw.trim().lowercase()
             return entries.firstOrNull { platform ->
@@ -164,7 +268,11 @@ data class PlatformOffer(
     val discountPercent: Int,
     val inStock: Boolean,
     val stockNote: String,
-    val priceDeltaFromAvgPercent: Double
+    val priceDeltaFromAvgPercent: Double,
+    val matchedProductTitle: String = "",
+    val productUrl: String = "",
+    val priceVerifiedLive: Boolean = false,
+    val sourceDomain: String = platform.primaryDomain
 )
 
 data class PriceTrendPoint(
