@@ -83,6 +83,80 @@ object LocationHelper {
         }
     }
 
+    suspend fun searchLocationSuggestions(
+        context: Context,
+        query: String,
+        maxResults: Int = 6
+    ): List<DeliveryLocation> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+
+        val results = mutableListOf<DeliveryLocation>()
+        val seenKeys = mutableSetOf<String>()
+
+        fun addUnique(loc: DeliveryLocation) {
+            val key = "${loc.area.lowercase()}|${loc.city.lowercase()}|${loc.pincode}"
+            if (seenKeys.add(key)) {
+                results.add(loc)
+            }
+        }
+
+        presetLocations.filter {
+            it.area.contains(clean, ignoreCase = true) ||
+                it.city.contains(clean, ignoreCase = true) ||
+                it.pincode.startsWith(clean, ignoreCase = true)
+        }.forEach(::addUnique)
+
+        if (Geocoder.isPresent()) {
+            val geocoder = Geocoder(context, Locale.getDefault())
+            val addresses = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    suspendCancellableCoroutine { cont ->
+                        geocoder.getFromLocationName(clean, maxResults) { list ->
+                            if (cont.isActive) cont.resume(list)
+                        }
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    geocoder.getFromLocationName(clean, maxResults).orEmpty()
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            addresses.forEach { addr ->
+                val lat = addr.latitude.coerceIn(-85.0, 85.0)
+                val lon = addr.longitude.coerceIn(-180.0, 180.0)
+                val city = addr.locality
+                    ?: addr.subAdminArea
+                    ?: addr.adminArea
+                    ?: clean
+                val area = listOfNotNull(
+                    addr.featureName?.takeIf {
+                        it.isNotBlank() &&
+                            it != addr.postalCode &&
+                            !it.equals(city, ignoreCase = true)
+                    },
+                    addr.subLocality?.takeIf { it.isNotBlank() },
+                    addr.thoroughfare?.takeIf { it.isNotBlank() && !it.equals("Unnamed Road", ignoreCase = true) }
+                ).distinct().take(2).joinToString(", ").ifBlank { city }
+                val rawPin = addr.postalCode?.filter { it.isLetterOrDigit() }?.take(12)
+                val pincode = if (rawPin != null && rawPin.length >= 4) rawPin else "560001"
+                addUnique(
+                    DeliveryLocation(
+                        city = city.take(80),
+                        area = area.take(120),
+                        pincode = pincode,
+                        latitude = lat,
+                        longitude = lon
+                    )
+                )
+            }
+        }
+
+        results.take(maxResults)
+    }
+
     suspend fun forwardGeocode(
         context: Context,
         query: String

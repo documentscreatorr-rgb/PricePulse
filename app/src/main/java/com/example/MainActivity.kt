@@ -80,8 +80,8 @@ import com.example.data.repository.LivePriceAnalysisRepository
 import com.example.data.repository.PricePulseFirestoreRepository
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.AddAddressDetailsDialog
 import com.example.ui.components.LocationPinPickerDialog
-import com.example.ui.components.LocationSettingsSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.CompareScreen
 import com.example.ui.screens.NotificationsScreen
@@ -279,24 +279,19 @@ private fun PricePulseAppShell(
     }
 
     if (showLocationSheet) {
-        LocationSettingsSheet(
+        AddAddressDetailsDialog(
             currentLocation = activeLocation,
             refreshIntervalMinutes = refreshIntervalMinutes,
             notificationsEnabled = notificationsEnabled,
-            isDetectingGps = isDetectingLocation,
-            onOpenPinPicker = {
-                showLocationSheet = false
-                showPinPickerDialog = true
-            },
-            onDetectGpsClick = {
-                if (LocationHelper.hasLocationPermission(context)) {
-                    viewModel.detectGpsLocation()
-                    showLocationSheet = false
-                } else {
+            onRequestGpsCoordinates = {
+                if (!LocationHelper.hasLocationPermission(context)) {
                     locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    Result.failure(SecurityException("Please grant location permission, then tap GPS again."))
+                } else {
+                    LocationHelper.getCurrentCoordinates(context)
                 }
             },
-            onSelectLocation = { loc -> viewModel.selectLocation(loc) },
+            onSaveLocation = { loc -> viewModel.selectLocation(loc) },
             onUpdateRefreshSettings = { mins, enabled ->
                 if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     !PriceNotificationHelper.hasNotificationPermission(context)

@@ -31,10 +31,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -44,6 +46,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +62,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +86,7 @@ import com.example.data.model.BuyVerdict
 import com.example.data.model.CommercePlatform
 import com.example.data.model.LiveComparisonResult
 import com.example.data.model.PlatformOffer
+import com.example.data.model.ProductSuggestionCatalog
 import com.example.data.model.SavedComparison
 import com.example.data.model.UiState
 import com.example.ui.components.CreateAlertDialog
@@ -124,6 +131,16 @@ fun CompareScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var pendingAlertSeed by remember { mutableStateOf<AlertSeed?>(null) }
+    var showSearchSuggestions by remember { mutableStateOf(false) }
+
+    val savedHistoryList = (savedComparisonsState as? UiState.Success)?.data.orEmpty()
+    val liveSuggestions = remember(searchQuery, savedHistoryList) {
+        ProductSuggestionCatalog.suggest(
+            rawQuery = searchQuery,
+            recentHistory = savedHistoryList,
+            maxResults = 7
+        )
+    }
 
     pendingAlertSeed?.let { seed ->
         CreateAlertDialog(
@@ -269,7 +286,10 @@ fun CompareScreen(
 
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = onSearchQueryChange,
+                            onValueChange = { updated ->
+                                onSearchQueryChange(updated)
+                                showSearchSuggestions = updated.trim().isNotEmpty()
+                            },
                             placeholder = {
                                 Text(
                                     text = stringResource(R.string.search_placeholder),
@@ -284,24 +304,46 @@ fun CompareScreen(
                                 )
                             },
                             trailingIcon = {
-                                Button(
-                                    onClick = {
-                                        keyboardController?.hide()
-                                        onCompareClick(null)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .padding(end = 6.dp)
-                                        .testTag("compare_now_button")
-                                ) {
-                                    Text("Compare", style = MaterialTheme.typography.labelLarge)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = {
+                                                onSearchQueryChange("")
+                                                showSearchSuggestions = false
+                                            },
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .testTag("clear_search_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Close,
+                                                contentDescription = "Clear search",
+                                                tint = Color(0xFF9EB5AA),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            showSearchSuggestions = false
+                                            keyboardController?.hide()
+                                            onCompareClick(null)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .padding(end = 6.dp)
+                                            .testTag("compare_now_button")
+                                    ) {
+                                        Text("Compare", style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
+                                    showSearchSuggestions = false
                                     keyboardController?.hide()
                                     onCompareClick(null)
                                 }
@@ -319,6 +361,139 @@ fun CompareScreen(
                                 .fillMaxWidth()
                                 .testTag("product_search_input")
                         )
+
+                        val trimmedQuery = searchQuery.trim()
+                        AnimatedVisibility(visible = showSearchSuggestions && trimmedQuery.isNotEmpty()) {
+                            Surface(
+                                color = Color(0xFF123026),
+                                shape = RoundedCornerShape(16.dp),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .testTag("search_suggestions_dropdown")
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    liveSuggestions.forEachIndexed { idx, suggestion ->
+                                        val highlightedLabel = buildAnnotatedString {
+                                            val text = suggestion.name
+                                            val matchIdx = text.indexOf(trimmedQuery, ignoreCase = true)
+                                            if (matchIdx >= 0) {
+                                                append(text.substring(0, matchIdx))
+                                                withStyle(
+                                                    SpanStyle(
+                                                        color = Color(0xFF6EE7B7),
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                ) {
+                                                    append(text.substring(matchIdx, matchIdx + trimmedQuery.length))
+                                                }
+                                                append(text.substring(matchIdx + trimmedQuery.length))
+                                            } else {
+                                                append(text)
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    showSearchSuggestions = false
+                                                    keyboardController?.hide()
+                                                    onCompareClick(suggestion.name)
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                                                .testTag("search_suggestion_item_$idx"),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = if (suggestion.isFromHistory) {
+                                                    Icons.Filled.History
+                                                } else {
+                                                    Icons.Filled.Search
+                                                },
+                                                contentDescription = null,
+                                                tint = Color(0xFF6EE7B7),
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = highlightedLabel,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (suggestion.isFromHistory) {
+                                                        "Recent • ${suggestion.category}"
+                                                    } else {
+                                                        suggestion.category
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF9ED5BC)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    onSearchQueryChange(suggestion.name)
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.NorthWest,
+                                                    contentDescription = "Fill search",
+                                                    tint = Color(0xFF9ED5BC),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        if (idx < liveSuggestions.lastIndex) {
+                                            HorizontalDivider(
+                                                color = Color(0xFF1F4B3C),
+                                                modifier = Modifier.padding(horizontal = 14.dp)
+                                            )
+                                        }
+                                    }
+
+                                    val exactMatchPresent = liveSuggestions.any {
+                                        it.name.equals(trimmedQuery, ignoreCase = true)
+                                    }
+                                    if (!exactMatchPresent) {
+                                        if (liveSuggestions.isNotEmpty()) {
+                                            HorizontalDivider(color = Color(0xFF1F4B3C))
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    showSearchSuggestions = false
+                                                    keyboardController?.hide()
+                                                    onCompareClick(trimmedQuery)
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                                                .testTag("search_suggestion_custom_query"),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Bolt,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFBBF24),
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = "Compare \"$trimmedQuery\" live across 8 stores",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xFFFDE68A),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
